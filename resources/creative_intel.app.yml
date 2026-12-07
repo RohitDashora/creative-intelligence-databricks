@@ -1,0 +1,42 @@
+# The "Creative Intelligence" Databricks App (FastAPI + single-page frontend).
+# Source root is ../src (app.yaml + requirements.txt there), so creative_intel/ is imported from source.
+# The uploads volume is defined in creative_uploads.volume.yml.
+#
+# Only resources that exist at deploy time are declared here (the warehouse, the model service, the two volumes).
+# The Genie space, the audience-fit serving endpoint and the UC functions are created by the setup job AFTER the app
+# is deployed: the setup job's grants task grants them to the app's service principal (with the schema-level SELECT,
+# app_fingerprints and the Prompt Registry privileges; scripts/grant_app_permissions.py), and writes the ids the app
+# needs to the app_runtime_config table, which the app reads at start. Verify with: grant_app_permissions.py --verify
+
+resources:
+  apps:
+    creative_intel_app:
+      name: ${var.app_name}
+      description: Upload an ad image or video and watch it become a Creative Fingerprint, an evaluation and audience insights (simulated performance)
+      source_code_path: ../src
+      resources:
+        - name: sql-warehouse
+          description: Reads the demo tables; optional app_fingerprints insert
+          sql_warehouse:
+            id: ${var.warehouse_id}
+            permission: CAN_USE
+        - name: model-service
+          description: Multimodal model for the live fingerprint (Unity Gateway)
+          uc_securable:
+            securable_type: MODEL_SERVICE
+            securable_full_name: ${var.model}
+            permission: EXECUTE
+        - name: creatives-volume
+          description: Library creatives (read)
+          uc_securable:
+            securable_type: VOLUME
+            securable_full_name: ${resources.volumes.creative_intel_creatives.catalog_name}.${resources.volumes.creative_intel_creatives.schema_name}.${resources.volumes.creative_intel_creatives.name}
+            permission: READ_VOLUME
+        - name: uploads-volume
+          description: Uploads, model inputs, result.json and thumbnail cache (read / write)
+          uc_securable:
+            securable_type: VOLUME
+            securable_full_name: ${resources.volumes.creative_uploads.catalog_name}.${resources.volumes.creative_uploads.schema_name}.${resources.volumes.creative_uploads.name}
+            permission: WRITE_VOLUME
+        # Everything else (schema SELECT, the UC functions, the Genie space, the audience-fit endpoint, the Prompt
+        # Registry) is granted by the setup job's grants task once it exists.

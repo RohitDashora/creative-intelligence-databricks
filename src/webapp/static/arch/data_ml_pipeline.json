@@ -1,0 +1,204 @@
+{
+ "cards": {
+  "campaign_perf": {
+   "icon": "ic-e539a9060c",
+   "id": "c-d97b35cad0",
+   "title": "Campaign delivery"
+  },
+  "campaign_sim": {
+   "icon": "ic-ec3953d19d",
+   "id": "c-7f20d3ccc3",
+   "title": "Campaign simulation"
+  },
+  "catalog": {
+   "icon": "ic-e539a9060c",
+   "id": "c-45abd56a9c",
+   "title": "Creative catalog"
+  },
+  "creatives": {
+   "icon": "ic-ddb9a208bc",
+   "id": "c-81f99382b3",
+   "title": "Creatives volume"
+  },
+  "deploy_job": {
+   "icon": "ic-2d9fc07477",
+   "id": "c-77d6c89223",
+   "title": "Deployment job"
+  },
+  "evaluate": {
+   "icon": "ic-ebca1c9eee",
+   "id": "c-0ff957efea",
+   "title": "MLflow evaluation"
+  },
+  "fingerprint": {
+   "icon": "ic-e539a9060c",
+   "id": "c-772372e06b",
+   "title": "Fingerprint table"
+  },
+  "fit_scores": {
+   "icon": "ic-e539a9060c",
+   "id": "c-616e0d522b",
+   "title": "Audience-fit scores"
+  },
+  "fit_train": {
+   "icon": "ic-ebca1c9eee",
+   "id": "c-efada72df7",
+   "title": "Audience-fit training"
+  },
+  "insights": {
+   "icon": "ic-ec3953d19d",
+   "id": "c-d07d06d555",
+   "title": "Insights"
+  },
+  "labeling": {
+   "icon": "ic-37f32e489b",
+   "id": "c-785d168e37",
+   "title": "Labeling session"
+  },
+  "llm": {
+   "icon": "ic-514487312b",
+   "id": "c-f6db230e37",
+   "title": "Unity AI Gateway"
+  },
+  "measure": {
+   "icon": "ic-ec3953d19d",
+   "id": "c-183ed42247",
+   "title": "Measure and speech"
+  },
+  "metric_views": {
+   "icon": "ic-ddb9a208bc",
+   "id": "c-9866632067",
+   "title": "Metric views"
+  },
+  "model_reg": {
+   "icon": "ic-ddb9a208bc",
+   "id": "c-be70ae2260",
+   "title": "Audience-fit model"
+  },
+  "references": {
+   "icon": "ic-e539a9060c",
+   "id": "c-fb8f61aa3c",
+   "title": "Reference labels"
+  },
+  "serving": {
+   "icon": "ic-e364ae91b9",
+   "id": "c-c00c149aca",
+   "title": "Model Serving"
+  }
+ },
+ "diagram_id": "ci-data-ml-pipeline",
+ "height": 1320.0,
+ "question": "How do the jobs turn ad files into a fingerprint, an evaluation, KPIs and a served audience-fit model?",
+ "routes": [
+  {
+   "cls": "data",
+   "from": "creatives",
+   "id": "r-73eb042087",
+   "to": "llm"
+  },
+  {
+   "cls": "data",
+   "from": "llm",
+   "id": "r-5e26b2b260",
+   "to": "fingerprint"
+  },
+  {
+   "cls": "data",
+   "from": "fingerprint",
+   "id": "r-4f02e08b33",
+   "to": "catalog"
+  },
+  {
+   "cls": "data",
+   "from": "creatives",
+   "id": "r-22767ac09b",
+   "to": "measure"
+  },
+  {
+   "cls": "data",
+   "from": "fingerprint",
+   "id": "r-53ad79f65a",
+   "to": "evaluate"
+  },
+  {
+   "cls": "data",
+   "from": "measure",
+   "id": "r-cba2a6051f",
+   "to": "references"
+  },
+  {
+   "cls": "data",
+   "from": "references",
+   "id": "r-6f49d1365b",
+   "to": "evaluate"
+  },
+  {
+   "cls": "data",
+   "from": "labeling",
+   "id": "r-dcb1cbdce5",
+   "to": "references"
+  },
+  {
+   "cls": "data",
+   "from": "references",
+   "id": "r-b3e1c46923",
+   "to": "campaign_sim"
+  },
+  {
+   "cls": "data",
+   "from": "campaign_sim",
+   "id": "r-d4a53a7710",
+   "to": "campaign_perf"
+  },
+  {
+   "cls": "data",
+   "from": "campaign_perf",
+   "id": "r-fde613deaf",
+   "to": "metric_views"
+  },
+  {
+   "cls": "data",
+   "from": "fit_scores",
+   "id": "r-a816e52610",
+   "to": "metric_views"
+  },
+  {
+   "cls": "data",
+   "from": "campaign_perf",
+   "id": "r-8dd88ce888",
+   "to": "insights"
+  },
+  {
+   "cls": "data",
+   "from": "campaign_perf",
+   "id": "r-339a8de9a5",
+   "to": "fit_train"
+  },
+  {
+   "cls": "data",
+   "from": "fit_train",
+   "id": "r-6b80241718",
+   "to": "model_reg"
+  },
+  {
+   "cls": "request",
+   "from": "model_reg",
+   "id": "r-7ea5cb5014",
+   "to": "deploy_job"
+  },
+  {
+   "cls": "request",
+   "from": "deploy_job",
+   "id": "r-e096c86987",
+   "to": "serving"
+  },
+  {
+   "cls": "data",
+   "from": "deploy_job",
+   "id": "r-411fcecb77",
+   "to": "fit_scores"
+  }
+ ],
+ "title": "Data and ML pipeline",
+ "width": 1800.0
+}

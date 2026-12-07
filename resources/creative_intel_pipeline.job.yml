@@ -1,0 +1,80 @@
+resources:
+  jobs:
+    creative_intel_pipeline:
+      name: Creative Intelligence - multimodal fingerprint pipeline
+      description: >
+        Open-licensed creatives -> Unity Catalog volume -> measured reference labels + multimodal Creative
+        Fingerprint (Unity Gateway model) -> evaluation -> simulated campaign data -> audience insights.
+      max_concurrent_runs: 1
+      tags:                         # same keys as scripts/tag_and_certify.py (ci_ prefix: generic keys are governed)
+        ci_project: creative-intelligence-demo
+        ci_owner: ${workspace.current_user.userName}
+        ci_environment: demo
+        ci_layer: pipeline
+      parameters:
+        - name: experiment_prefix
+          default: ${var.experiment_prefix}
+        - name: catalog
+          default: ${var.catalog}
+        - name: schema
+          default: ${resources.schemas.creative_intel_schema.name}
+        - name: model
+          default: ${var.model}
+        - name: reference_model
+          default: ${var.model}
+        - name: video_mode
+          default: ${var.video_mode}
+        - name: prompt_alias          # MLflow Prompt Registry alias (fingerprint_prompt@production)
+          default: production
+      tasks:
+        - task_key: setup
+          notebook_task:
+            notebook_path: ../src/notebooks/00_setup.py
+
+        - task_key: measure_reference
+          depends_on:
+            - task_key: setup
+          notebook_task:
+            notebook_path: ../src/notebooks/01_measure_reference.py
+
+        - task_key: extract_fingerprint
+          depends_on:
+            - task_key: setup
+          notebook_task:
+            notebook_path: ../src/notebooks/02_extract_fingerprint.py
+
+        - task_key: evaluate
+          depends_on:
+            - task_key: measure_reference
+            - task_key: extract_fingerprint
+          notebook_task:
+            notebook_path: ../src/notebooks/03_evaluate.py
+
+        - task_key: campaign_data
+          depends_on:
+            - task_key: measure_reference
+            - task_key: extract_fingerprint
+          notebook_task:
+            notebook_path: ../src/notebooks/04_campaign_data.py
+
+        - task_key: insights
+          depends_on:
+            - task_key: campaign_data
+          notebook_task:
+            notebook_path: ../src/notebooks/05_insights.py
+
+        - task_key: creative_catalog      # one row per creative (metadata + layout + fingerprint wide) and the table keys
+          depends_on:
+            - task_key: evaluate
+            - task_key: insights
+          notebook_task:
+            notebook_path: ../src/notebooks/10_creative_catalog.py
+
+        - task_key: document_tables       # table and column comments from creative_intel/table_docs.py (overwrites drop them)
+          depends_on:
+            - task_key: evaluate
+            - task_key: insights
+            - task_key: creative_catalog
+          run_if: ALL_DONE
+          notebook_task:
+            notebook_path: ../src/notebooks/09_document_tables.py

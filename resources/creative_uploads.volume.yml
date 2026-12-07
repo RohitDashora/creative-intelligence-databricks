@@ -1,0 +1,11 @@
+# Uploads volume for the Creative Intelligence app (resources/creative_intel.app.yml): one folder per live run
+# (original file, model input, result.json) plus a thumbnail cache. The app's service principal gets
+# READ + WRITE VOLUME on it through the app resource "uploads-volume".
+resources:
+  volumes:
+    creative_uploads:
+      catalog_name: ${var.catalog}
+      schema_name: ${resources.schemas.creative_intel_schema.name}
+      name: uploads
+      volume_type: MANAGED
+      comment: Creatives uploaded through the Creative Intelligence app, one folder per run (original, model input, result.json)

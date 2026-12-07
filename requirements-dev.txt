@@ -1,0 +1,29 @@
+# Local scripts and the offline test suite (mock backend, synthetic media; no workspace needed).
+# Python 3.12. Exact pins: the versions the suite is tested with. The Databricks App installs src/requirements.txt;
+# the notebooks pin their own packages in their %pip lines.
+#   python3.12 -m venv .venv && .venv/bin/pip install -r requirements-dev.txt && .venv/bin/python -m pytest -q
+pytest==9.2.0
+# the app (same packages as src/requirements.txt)
+fastapi==0.162.5
+uvicorn==0.54.0
+starlette==1.10.0
+python-multipart==0.0.33
+databricks-sdk==0.166.0
+databricks-sql-connector==4.9.0
+openai==3.49.0
+mlflow==3.18.0
+httpx==0.28.1
+numpy==2.5.4
+pandas==3.1.1
+pillow==13.0.0
+imageio-ffmpeg==0.8.1
+librosa==1.0.0
+faster-whisper==1.2.1
+# the pipeline modules the tests import (insights, audience fit, evaluation, asset fetching)
+scikit-learn==1.9.1
+xgboost==3.4.1
+shap==0.54.1
+pyarrow==26.0.1
+av==19.0.2
+PyYAML==6.0.3
+matplotlib==3.11.2

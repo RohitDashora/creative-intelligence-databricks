@@ -1,0 +1,20 @@
+# Databricks App runtime: Python 3.11. Only what the app imports; lower bounds, so pip keeps compatible
+# pre-installed versions. The pipeline modules in creative_intel/ are imported from source (no install).
+fastapi>=0.115
+uvicorn[standard]>=0.30
+starlette>=0.40          # FileResponse HTTP Range support (video seeking)
+python-multipart>=0.0.9  # multipart uploads
+databricks-sdk>=0.50     # WorkspaceClient / Config auth, Files API (gateway.py uses only Config.authenticate)
+databricks-sql-connector>=4.0
+openai>=1.40             # Unity Gateway unified chat completions client (creative_intel.gateway)
+mlflow-skinny[databricks]>=3.16  # MLflow Prompt Registry: the prompt version live runs use (@production)
+httpx>=0.27
+numpy>=1.26
+pandas>=2.2
+pillow>=10.1
+imageio-ffmpeg>=0.5      # bundled ffmpeg (probe, transcode, frames, audio decode)
+# Measured reference: tempo via librosa beat tracking (numpy fallback without it) and speech rate via
+# faster-whisper (the "base" model is downloaded from Hugging Face at start; speech rate is skipped
+# with a note if that is not possible).
+librosa>=0.10
+faster-whisper>=1.0

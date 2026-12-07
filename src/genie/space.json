@@ -1,0 +1,567 @@
+{
+  "_readme": "Genie space definition for scripts/create_genie_space.py. Names are unqualified here; the script qualifies them with --catalog/--schema. tables: just enough for creative, insight and trust questions; campaign KPIs come from the metric view campaign_kpis (src/metric_views); creative questions from the SQL functions in src/genie/functions.sql (creative_profile, top_features_for_segment, segments_for_creative). Raw campaign tables, transcripts and recommendations are left out on purpose: the metric view and the functions cover them.",
+  "title": "Creative Intelligence",
+  "description": "Ask about real, openly licensed ad creatives: what each one is about and shows (its 18-feature Creative Fingerprint, read by a multimodal model), its SIMULATED campaign KPIs (spend, CTR, VCR, CVR, CPA, ROAS) by creative, brand, channel, audience segment and week, which creative features go with which audience, and how far the fingerprint can be trusted. Campaign delivery, audiences and spend are simulated: answers show the method and are associations, not real-world or causal results.",
+  "tables": [
+    {
+      "name": "creative_catalog",
+      "columns": {
+        "creative_id": {
+          "description": "Creative id, e.g. CR-0005 (primary key). Joins creative_fingerprint, creative_feature_levels and campaign_kpis.`Creative ID`."
+        },
+        "brand": {
+          "description": "Advertiser shown in the creative, e.g. Wonder (Wonder Bread), Sanka, Klear.",
+          "synonyms": [
+            "advertiser",
+            "company"
+          ],
+          "match": true
+        },
+        "product_category": {
+          "description": "Product category, e.g. food, household, mobility.",
+          "synonyms": [
+            "category",
+            "vertical"
+          ],
+          "match": true
+        },
+        "category_group": {
+          "description": "Broad category: food & beverage (food, bakery, coffee, confectionery, beverages ...), home & household, beauty & personal care, fashion & accessories, tech & electronics, travel & outdoor, health & wellness, auto & mobility, kids & family, pets, media & culture, lifestyle & other.",
+          "synonyms": [
+            "industry",
+            "sector",
+            "category group"
+          ],
+          "match": true
+        },
+        "campaign_name": {
+          "description": "Simulated campaign the creative is grouped into.",
+          "match": true
+        },
+        "media_type": {
+          "description": "image or video.",
+          "synonyms": [
+            "asset type",
+            "media"
+          ],
+          "match": true
+        },
+        "format": {
+          "description": "Ad format, e.g. feed_square, story_vertical, instream_landscape, banner_landscape.",
+          "match": true
+        },
+        "orientation": {
+          "description": "vertical, square or landscape.",
+          "synonyms": [
+            "portrait",
+            "shape"
+          ],
+          "match": true
+        },
+        "aspect_ratio": {
+          "description": "Nearest standard aspect ratio, e.g. 9:16, 4:5, 1:1, 16:9.",
+          "synonyms": [
+            "ratio"
+          ],
+          "match": true
+        },
+        "platform_fit": {
+          "description": "Where this shape usually runs, e.g. 'TikTok / Reels / Shorts / Stories' for vertical video.",
+          "synonyms": [
+            "platform",
+            "tiktok",
+            "reels",
+            "stories",
+            "placement fit"
+          ],
+          "match": true
+        },
+        "duration_bucket": {
+          "description": "still image, up to 6 s (bumper), 7-15 s, 16-30 s or over 30 s.",
+          "match": true
+        },
+        "hook_style": {
+          "description": "Opening device: product_reveal, talent_face, bold_text, question_or_problem, action_motion, brand_logo or none (no clear hook).",
+          "synonyms": [
+            "hook",
+            "opening"
+          ],
+          "match": true
+        },
+        "talent_presence": {
+          "description": "none, single_person, multiple_people, hands_only or illustrated_character.",
+          "synonyms": [
+            "people",
+            "talent",
+            "person"
+          ],
+          "match": true
+        },
+        "direct_camera_engagement": {
+          "description": "True if a person looks straight at the camera (talking to camera); NULL when nobody appears.",
+          "synonyms": [
+            "talking to camera",
+            "looks at camera",
+            "eye contact"
+          ]
+        },
+        "context_setting": {
+          "description": "studio_plain, home_indoor, outdoor_urban, outdoor_nature, workplace, retail_store or abstract_graphic.",
+          "synonyms": [
+            "setting",
+            "location"
+          ],
+          "match": true
+        },
+        "core_message_appeal": {
+          "description": "value_price (price / deal), functional_benefit, emotional, social_proof, urgency_scarcity or aspirational_lifestyle.",
+          "synonyms": [
+            "appeal",
+            "message",
+            "price appeal"
+          ],
+          "match": true
+        },
+        "cta_mechanism": {
+          "description": "none, button, url_text, promo_code, qr_code, swipe_up or verbal.",
+          "synonyms": [
+            "call to action",
+            "cta"
+          ],
+          "match": true
+        },
+        "audio_architecture": {
+          "description": "Videos: silent, music_only, voiceover_music, voiceover_only, dialogue or sfx_driven; not_applicable for images.",
+          "synonyms": [
+            "soundtrack",
+            "audio",
+            "voiceover"
+          ],
+          "match": true
+        },
+        "dominant_color_tone": {
+          "description": "warm, cool, neutral, dark_moody, vibrant_multicolor or pastel.",
+          "synonyms": [
+            "colour",
+            "color"
+          ],
+          "match": true
+        },
+        "on_screen_text_presence_pct": {
+          "description": "Percent of runtime (video) or canvas (image) with on-screen text; > 0 means it has on-screen text.",
+          "synonyms": [
+            "on-screen text",
+            "text overlay",
+            "copy on screen"
+          ]
+        },
+        "collection": {
+          "description": "Source collection, e.g. Prelinger Archives, Wikimedia Commons, Contra Labs, Pexels.",
+          "match": true
+        },
+        "license": {
+          "description": "Licence checked at the source, e.g. Public Domain, CC0 1.0, CC BY 4.0, Pexels License.",
+          "match": true
+        },
+        "transcript": {
+          "description": "What is said in the video (speech-to-text)."
+        },
+        "file_name": {
+          "exclude": true
+        },
+        "mime_type": {
+          "exclude": true
+        },
+        "size_bytes": {
+          "exclude": true
+        },
+        "catalog_built_at": {
+          "exclude": true
+        },
+        "fingerprint_model": {
+          "exclude": true
+        },
+        "transcript_language": {
+          "exclude": true
+        }
+      }
+    },
+    {
+      "name": "creative_feature_levels",
+      "columns": {
+        "creative_id": {
+          "description": "Creative identifier (creative_catalog.creative_id)."
+        },
+        "feature_name": {
+          "description": "One of the 18 taxonomy features in snake_case, e.g. hook_style, scene_cut_velocity, core_message_appeal, cta_mechanism.",
+          "synonyms": [
+            "feature",
+            "creative feature",
+            "attribute"
+          ],
+          "match": true
+        },
+        "feature_value": {
+          "description": "The level: a category label (hook_style none = no clear hook), 'true'/'false', a numeric band (fast/medium/slow, early/mid/late, low/medium/high, light/moderate/heavy, slow/conversational/fast, calm/moderate/high), or 'not_applicable' / 'unknown'.",
+          "synonyms": [
+            "level",
+            "value"
+          ],
+          "match": true
+        },
+        "status": {
+          "description": "applicable, not_applicable (feature does not exist for the creative) or unknown (applies but no usable value).",
+          "match": true
+        },
+        "numeric_value": {
+          "description": "Raw number for numeric features in the feature's unit (seconds, %, wpm, score 0-1, energy 0-1)."
+        },
+        "output_type": {
+          "description": "category, boolean, score, seconds, percent, wpm or bpm_energy."
+        },
+        "fingerprint_source": {
+          "description": "model = the model's fingerprint (default); reference = the simulation reference that drove the simulated performance.",
+          "match": true
+        },
+        "model": {
+          "description": "Model service that produced the fingerprint (null for reference rows)."
+        }
+      }
+    },
+    {
+      "name": "creative_fingerprint",
+      "columns": {
+        "feature_name": {
+          "description": "Taxonomy feature (snake_case).",
+          "match": true
+        },
+        "applicability": {
+          "description": "applicable, not_applicable or unknown.",
+          "match": true
+        },
+        "raw_value": {
+          "description": "Value as returned: category label, 'true'/'false', number as text; acoustic_energy is JSON {energy, bpm}."
+        },
+        "numeric_value": {
+          "description": "Number for numeric features (acoustic_energy: energy 0-1)."
+        },
+        "unit": {
+          "description": "Unit of numeric_value for the media type, e.g. seconds per shot, % of runtime, % of canvas area, words per minute."
+        },
+        "is_approximate": {
+          "description": "True for model estimates (timestamps, shares of runtime, words per minute, tempo)."
+        },
+        "confidence": {
+          "description": "Model's self-reported probability (0-1) that the value is correct."
+        },
+        "evidence": {
+          "description": "Model's short justification (timestamps, quoted on-screen text)."
+        },
+        "model": {
+          "description": "Model service, e.g. system.ai.gemini-4-carbon."
+        },
+        "source": {
+          "exclude": true
+        },
+        "prompt_version": {
+          "exclude": true
+        },
+        "normalized_score": {
+          "exclude": true
+        },
+        "feature_category": {
+          "description": "Visual and Pacing, Brand and Product, Talent, Messaging and Copy, Audio and Voice.",
+          "match": true
+        }
+      }
+    },
+    {
+      "name": "fingerprint_eval_coverage",
+      "columns": {
+        "feature_name": {
+          "description": "Taxonomy feature (snake_case).",
+          "match": true
+        },
+        "n_measured": {
+          "description": "Creatives with a measured reference label."
+        },
+        "n_human": {
+          "description": "Creatives with a human reference label."
+        },
+        "n_dataset": {
+          "description": "Creatives with a dataset reference label."
+        },
+        "status": {
+          "description": "evaluated or not_yet_evaluated (no reference label: never scored).",
+          "match": true
+        }
+      }
+    },
+    {
+      "name": "feature_lift",
+      "columns": {
+        "kpi": {
+          "description": "ctr, vcr, cvr, cpa or roas (lowercase).",
+          "match": true
+        },
+        "feature_name": {
+          "description": "Taxonomy feature (snake_case).",
+          "match": true
+        },
+        "feature_value": {
+          "description": "Feature level.",
+          "match": true
+        },
+        "lift": {
+          "description": "KPI of creatives with this level / channel x placement baseline (1.25 = +25%). For cpa below 1 is better."
+        },
+        "lift_pct": {
+          "description": "lift - 1."
+        },
+        "z_score": {
+          "description": "Evidence strength, positive = helps; |z| >= 2 strong, >= 1 moderate."
+        },
+        "effect": {
+          "description": "helps or hurts (CPA aware).",
+          "match": true
+        },
+        "kpi_value": {
+          "description": "KPI of creatives with the level."
+        },
+        "baseline_value": {
+          "description": "Expected KPI at the channel x placement baseline."
+        },
+        "n_creatives": {
+          "description": "Creatives with the level."
+        },
+        "spend": {
+          "description": "SIMULATED spend on those creatives."
+        },
+        "fingerprint_source": {
+          "description": "model (default) or reference.",
+          "match": true
+        }
+      }
+    },
+    {
+      "name": "audience_feature_affinity",
+      "columns": {
+        "segment_name": {
+          "description": "Audience segment.",
+          "synonyms": [
+            "audience",
+            "segment"
+          ],
+          "match": true
+        },
+        "kpi": {
+          "description": "ctr, vcr, cvr, cpa or roas (lowercase).",
+          "match": true
+        },
+        "feature_name": {
+          "description": "Taxonomy feature (snake_case).",
+          "match": true
+        },
+        "feature_value": {
+          "description": "Feature level.",
+          "match": true
+        },
+        "lift": {
+          "description": "KPI of creatives with this level in the segment / the segment's own channel x placement baseline. For cpa below 1 is better."
+        },
+        "lift_pct": {
+          "description": "lift - 1."
+        },
+        "index_vs_all": {
+          "description": "Same creatives in this segment vs in all other segments: > 1 = works especially well for this segment."
+        },
+        "z_score": {
+          "description": "Evidence strength of lift, positive = helps."
+        },
+        "index_z": {
+          "description": "Evidence strength of index_vs_all."
+        },
+        "effect": {
+          "description": "helps or hurts.",
+          "match": true
+        },
+        "conditional_index": {
+          "description": "Ridge estimate holding the creative's other features fixed (used for segment recommendations)."
+        },
+        "group_baseline_index": {
+          "description": "Segment-level intercept of the ridge model."
+        },
+        "n_creatives": {
+          "description": "Creatives with the level in the segment."
+        },
+        "spend": {
+          "description": "SIMULATED spend."
+        },
+        "fingerprint_source": {
+          "description": "model (default) or reference.",
+          "match": true
+        }
+      }
+    },
+    {
+      "name": "feature_importance",
+      "columns": {
+        "kpi": {
+          "description": "ctr, vcr, cvr, cpa or roas.",
+          "match": true
+        },
+        "feature": {
+          "description": "Model input column: feature=level for categories, feature name for numbers."
+        },
+        "feature_name": {
+          "description": "Taxonomy feature (snake_case).",
+          "match": true
+        },
+        "feature_value": {
+          "description": "Level (null for numeric features)."
+        },
+        "importance": {
+          "description": "Mean |SHAP| or permutation importance (gradient boosting, controls for channel x placement)."
+        },
+        "importance_share": {
+          "description": "Share of total importance for the KPI."
+        },
+        "effect": {
+          "description": "helps, hurts or none (partial-dependence sign, CPA aware).",
+          "match": true
+        },
+        "method": {
+          "description": "Model + importance method, e.g. xgboost+shap."
+        },
+        "fingerprint_source": {
+          "description": "model (default) or reference.",
+          "match": true
+        }
+      }
+    },
+    {
+      "name": "campaign_story_patterns",
+      "columns": {
+        "pattern": {
+          "description": "Weak pattern as feature=level, e.g. hook_style=none, cta_mechanism=none.",
+          "match": true
+        },
+        "label": {
+          "description": "Readable pattern, e.g. No clear opening hook.",
+          "match": true
+        },
+        "creatives": {
+          "description": "Creatives carrying the pattern (from the simulation reference)."
+        },
+        "spend": {
+          "description": "SIMULATED spend on those creatives."
+        },
+        "spend_share": {
+          "description": "Share of total SIMULATED spend (patterns overlap)."
+        },
+        "cpa_ratio_vs_clean": {
+          "description": "Like-for-like CPA vs clean creatives in the same channel x placement x product category."
+        },
+        "excess_cost": {
+          "description": "SIMULATED spend above the clean-creative unit cost."
+        }
+      }
+    }
+  ],
+  "metric_views": [
+    {
+      "name": "campaign_kpis"
+    },
+    {
+      "name": "creative_library_metrics"
+    },
+    {
+      "name": "creative_performance_metrics"
+    },
+    {
+      "name": "feature_performance_metrics"
+    },
+    {
+      "name": "fingerprint_quality_metrics"
+    },
+    {
+      "name": "audience_fit_metrics"
+    }
+  ],
+  "volumes": [
+    {
+      "name": "creatives",
+      "why": "the creative files themselves (images, videos): Genie can index and show them"
+    }
+  ],
+  "functions": [
+    "creative_profile",
+    "segments_for_creative",
+    "top_features_for_segment"
+  ],
+  "joins": [
+    {
+      "left": "creative_catalog",
+      "right": "creative_feature_levels",
+      "on": "creative_id",
+      "relationship": "ONE_TO_MANY"
+    },
+    {
+      "left": "creative_catalog",
+      "right": "creative_fingerprint",
+      "on": "creative_id",
+      "relationship": "ONE_TO_MANY"
+    }
+  ],
+  "sql_snippets": {
+    "filters": [
+      {
+        "display_name": "Model fingerprint (default)",
+        "synonyms": [
+          "model",
+          "fingerprint"
+        ],
+        "sql": "creative_feature_levels.fingerprint_source = 'model'"
+      },
+      {
+        "display_name": "Model-fingerprint lifts (default)",
+        "synonyms": [
+          "feature lift",
+          "what works"
+        ],
+        "sql": "feature_lift.fingerprint_source = 'model'"
+      },
+      {
+        "display_name": "Model-fingerprint audience affinity (default)",
+        "synonyms": [
+          "affinity",
+          "what works for an audience"
+        ],
+        "sql": "audience_feature_affinity.fingerprint_source = 'model'"
+      },
+      {
+        "display_name": "Strong evidence lift",
+        "synonyms": [
+          "significant",
+          "strong evidence"
+        ],
+        "sql": "abs(feature_lift.z_score) >= 2"
+      }
+    ]
+  },
+  "sample_questions": [
+    "What is creative CR-0005 about, and how did its campaign perform?",
+    "What is the simulated CTR, CPA and ROAS by channel?",
+    "Which vertical videos show a person talking to camera?",
+    "What creatives do we have for Wonder Bread?",
+    "Which creative features go with higher CTR for Gen Z Urban Trendsetters?",
+    "Which audience segments fit creative CR-0005 best?",
+    "What is associated with a higher CPA across all audiences?",
+    "Which 5 creatives have the highest simulated CTR?",
+    "How much simulated spend went to each brand, and at what CPA?",
+    "Which creatives have no clear hook, and how much did they spend?",
+    "How accurate is the fingerprint on hook style?",
+    "How do creatives that talk to camera do with each audience on CTR?",
+    "Which creatives are furthest below what their placements usually get on CPA?"
+  ]
+}

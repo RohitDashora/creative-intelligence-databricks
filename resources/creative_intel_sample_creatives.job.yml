@@ -1,0 +1,29 @@
+# Optional: download the openly licensed sample creatives into the creatives volume, then run the setup job.
+# Skip it to work only on your own creatives (copy them into /Volumes/<catalog>/<schema>/creatives/). Best-effort:
+# with no internet egress, or when some sources fail, it warns with counts and still succeeds.
+resources:
+  jobs:
+    creative_intel_sample_creatives:
+      name: Creative Intelligence - download sample creatives
+      description: >
+        Optional. Downloads the demo's openly licensed sample creatives from their original sources (allowlisted hosts
+        only) into the creatives volume, with their licence and credit from assets/manifest.json. Best-effort and
+        idempotent: files already there are not downloaded again, and failures are reported as warnings, never as a
+        failed run. Then run the setup job, which works on whatever is in the volume (samples and/or your own files).
+      max_concurrent_runs: 1
+      tags:
+        ci_project: creative-intelligence-demo
+        ci_owner: ${workspace.current_user.userName}
+        ci_environment: demo
+        ci_layer: setup
+      parameters:
+        - name: experiment_prefix
+          default: ${var.experiment_prefix}
+        - name: catalog
+          default: ${var.catalog}
+        - name: schema
+          default: ${resources.schemas.creative_intel_schema.name}
+      tasks:
+        - task_key: download
+          notebook_task:
+            notebook_path: ../src/notebooks/00a_download_sample_creatives.py

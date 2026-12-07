@@ -1,0 +1,58 @@
+bundle:
+  name: creative-intelligence-demo
+
+include:
+  - resources/*.yml
+
+# Point the bundle at YOUR workspace with a Databricks CLI profile (`--profile <profile>` on every command, or
+# DATABRICKS_CONFIG_PROFILE=<profile>): no workspace host is written here. Set the two required variables once per
+# target, e.g. in .databricks/bundle/<target>/variable-overrides.json (git-ignored):
+#   {"catalog": "<catalog>", "warehouse_id": "<sql-warehouse-id>"}
+# or on the command line: --var catalog=<catalog> --var warehouse_id=<id>  (or BUNDLE_VAR_catalog / BUNDLE_VAR_warehouse_id).
+# Find a warehouse id with `databricks warehouses list --profile <profile>`.
+variables:
+  catalog:
+    description: Unity Catalog catalog that holds the demo schema (it must exist; you need CREATE SCHEMA on it)
+  schema:
+    description: Schema the bundle creates for the demo's tables, metric views, functions, volumes, model and prompt
+    default: creative_intelligence_demo
+  warehouse_id:
+    description: SQL warehouse id for the app, the dashboard, the Genie space and the setup job's SQL (serverless recommended)
+  model:
+    description: >
+      Unity Gateway model service that reads the creatives (system.ai.<name> or <catalog>.<schema>.<name>). The default
+      takes the whole video with its audio (video_mode native). On a workspace without it, use an image model such as
+      system.ai.claude-sonnet-5-5 with video_mode frames: the model then sees sampled frames, and the soundtrack is
+      measured by tools and given to it as a transcript (hybrid frames mode).
+    default: system.ai.gemini-4-carbon
+  video_mode:
+    description: "native = send the MP4 (video + audio) to the model; frames = sampled frames + measured audio facts (image models)"
+    default: native
+  app_name:
+    description: "Databricks App name: lowercase letters, digits, and hyphens; maximum 30 characters"
+    default: creative-intel-${workspace.current_user.domain_friendly_name}
+  # Names outside the demo schema, derived from the app name so two deployments in one workspace (dev and prod, or
+  # two people) never share them: setup writes to them and teardown deletes them (src/creative_intel/naming.py).
+  audience_fit_endpoint:
+    description: Model Serving endpoint the audience-fit deployment job creates (letters, digits, - and _)
+    default: ${var.app_name}-fit
+  experiment_prefix:
+    description: "MLflow experiments are <prefix>-fingerprint-eval, <prefix>-human-loop and <prefix>-audience-fit"
+    default: /Users/${workspace.current_user.userName}/${var.app_name}
+  genie_title:
+    description: Title of the Genie space setup creates (teardown deletes only the space setup recorded)
+    default: Creative Intelligence (${var.app_name})
+
+targets:
+  # Iteration: resource names carry your user name (development mode), triggers and schedules are paused.
+  dev:
+    default: true
+    mode: development   # the schema is created as dev_<you>_<schema>; every job and the app use that name
+
+  # A stable deployment (stable resource names; files in the deployer's own folder).
+  prod:
+    mode: production
+    workspace:
+      root_path: /Workspace/Users/${workspace.current_user.userName}/.bundle/${bundle.name}/${bundle.target}
+    variables:
+      app_name: creative-intel

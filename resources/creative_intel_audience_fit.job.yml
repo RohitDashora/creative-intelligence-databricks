@@ -1,0 +1,51 @@
+resources:
+  jobs:
+    creative_intel_audience_fit:
+      name: Creative Intelligence - audience-fit training
+      description: >
+        Re-trains the audience-fit model (XGBoost on SIMULATED delivery: creative fingerprint levels x audience segment
+        x channel x placement -> KPI lift) when new creatives, campaigns or audience data land. Logs the run to the MLflow
+        experiment creative-intelligence-audience-fit and registers a new version of <catalog>.<schema>.audience_fit_model
+        in Unity Catalog as @challenger. The registered model is linked to the deployment job (Creative Intelligence -
+        audience-fit deployment), which every new version starts: evaluation vs @champion, approval, deploy, scoring.
+      max_concurrent_runs: 1
+      tags:                         # same keys as scripts/tag_and_certify.py (ci_ prefix: generic keys are governed)
+        ci_project: creative-intelligence-demo
+        ci_owner: ${workspace.current_user.userName}
+        ci_environment: demo
+        ci_layer: audience_fit
+      # New campaigns (campaign_performance) or new / re-read creatives (creative_fingerprint, creative_feature_levels)
+      # call for re-training. Waits 15 minutes after the last change so one pipeline run triggers one training run.
+      # Paused by default: the setup job rewrites these tables every time it runs, so an active trigger would start a
+      # training run (and a deployment-job run waiting at the gate) after every setup. Unpause it in the Jobs UI to
+      # retrain automatically when new campaigns or creatives land.
+      trigger:
+        pause_status: PAUSED
+        table_update:
+          table_names:
+            - ${var.catalog}.${resources.schemas.creative_intel_schema.name}.campaign_performance
+            - ${var.catalog}.${resources.schemas.creative_intel_schema.name}.creative_fingerprint
+            - ${var.catalog}.${resources.schemas.creative_intel_schema.name}.creative_feature_levels
+          condition: ANY_UPDATED
+          wait_after_last_change_seconds: 900
+      parameters:
+        - name: experiment_prefix
+          default: ${var.experiment_prefix}
+        - name: catalog
+          default: ${var.catalog}
+        - name: schema
+          default: ${resources.schemas.creative_intel_schema.name}
+        - name: kpis
+          default: ctr,cvr,vcr
+        - name: holdout_share
+          default: "0.25"
+        - name: num_boost_round
+          default: "400"
+        - name: max_depth
+          default: "4"
+        - name: deployment_job_id         # linked to the registered model by notebook 11 (DABs cannot set the link)
+          default: ${resources.jobs.creative_intel_audience_fit_deployment.id}
+      tasks:
+        - task_key: train                 # MLflow run, a new UC version @challenger; the deployment job takes it from there
+          notebook_task:
+            notebook_path: ../src/notebooks/11_train_audience_fit.py

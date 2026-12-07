@@ -1,0 +1,57 @@
+/* css/home.css: home (#/). Hero, flow panel, two tour cards (primary), upload and browse (secondary), library.
+   Tokens and shared components come from app.css and shared.css. */
+
+/* ---- hero: one line, so the ways in sit above the fold ---- */
+.home-hero { padding: 8px 0 14px; }
+.home-hero h1 { font-size: clamp(22px, 2.3vw, 28px); letter-spacing: -.3px; line-height: 1.25; max-width: 1200px; font-weight: 700; }
+.home-honest { color: var(--dim); font-size: 13.5px; margin: 6px 0 0; }
+
+/* ---- start here: upload · browse · tours, side by side ---- */
+.home-start { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); gap: 16px; align-items: stretch; margin-bottom: 18px; }
+.home-start > .panel { padding: 20px 22px; display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.home-start h2 { font-size: 22px; letter-spacing: -.2px; }
+.home-start .kicker { color: var(--accent-2); }
+.home-upload .drop { min-height: 190px; flex: 1; }
+.home-upload .drop .big { font-size: 18px; }
+.home-upload #upload-error:empty { display: none; }
+.home-prompt { display: flex; }
+.guard { margin: 0; color: var(--muted); font-size: 13px; line-height: 1.45; }
+.guard b { color: var(--text); font-weight: 600; }
+.home-browse .note { margin: 0; font-size: 15px; line-height: 1.5; }
+.home-browse .stats { margin: 2px 0; }
+.home-browse .btn { align-self: flex-start; margin-top: auto; font-size: 16px; padding: 12px 20px; }
+
+/* ---- tour cards: compact rows in the third column ---- */
+.tour-cards { display: flex; flex-direction: column; gap: 8px; }
+.tour-card { display: grid; grid-template-columns: 80px minmax(0, 1fr); background: var(--panel-2); border: 1px solid var(--line-2);
+  border-radius: 12px; overflow: hidden; color: var(--text); transition: border-color .15s, transform .12s; }
+.tour-card:hover { text-decoration: none; border-color: var(--accent); transform: translateY(-1px); }
+.tour-card:focus-visible { outline: 2px solid var(--teal); outline-offset: 3px; }
+.tour-thumb { position: relative; min-height: 64px; background: var(--panel); }
+.tour-thumb img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; display: block; }
+.tour-body { display: flex; flex-direction: column; gap: 2px; padding: 7px 11px; min-width: 0; }
+.tour-body .kicker { font-size: 10px; }
+.tour-body h3 { font-size: 14.5px; letter-spacing: -.1px; }
+.tour-meta { color: var(--muted); font: 11px/1.3 var(--mono); overflow-wrap: anywhere; }
+.tour-go { color: var(--accent-2); font-weight: 700; font-size: 12.5px; }
+
+/* ---- explore: the tours and the architecture map, together ---- */
+.home-explore { padding: 16px 18px; margin-bottom: 22px; }
+.home-explore-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.home-explore-head .kicker { color: var(--accent-2); }
+.home-explore-head h2 { font-size: 18px; margin-top: 2px; }
+.home-explore-head .note { margin: 3px 0 0; }
+.home-explore-body { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 18px; align-items: center; margin-top: 10px; }
+.home-map { margin: 0 0 8px; }
+.home-legend { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; }
+.home-legend li { display: inline-flex; }
+.home-legend .lg-hint { color: var(--dim); font-size: 12.5px; margin-left: 4px; }
+
+/* ---- library ---- */
+.home-library { scroll-margin-top: 80px; }
+.home-library .gallery-head h2:focus { outline: none; }
+.home-library .gallery-head h2 { font-size: 22px; }
+
+/* ---- responsive ---- */
+@media (max-width: 1100px) { .home-explore-body { grid-template-columns: 1fr; } .home-explore .tour-cards { flex-direction: row; } .home-explore .tour-card { flex: 1; } }
+@media (max-width: 760px) { .home-start { grid-template-columns: 1fr; } .home-explore .tour-cards { flex-direction: column; } }

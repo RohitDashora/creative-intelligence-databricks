@@ -1,0 +1,5034 @@
+{
+  "datasets": [
+    {
+      "name": "ds_creatives",
+      "displayName": "Creatives (manifest + model fingerprint summary)",
+      "queryLines": [
+        "-- One row per creative x model: the manifest plus a summary of the model's Creative Fingerprint.\n",
+        "WITH fp AS (\n",
+        "  SELECT creative_id, model,\n",
+        "         sum(CASE WHEN applicability = 'applicable' THEN 1 ELSE 0 END) AS n_applicable,\n",
+        "         sum(CASE WHEN applicability = 'not_applicable' THEN 1 ELSE 0 END) AS n_not_applicable,\n",
+        "         sum(CASE WHEN applicability = 'unknown' THEN 1 ELSE 0 END) AS n_unknown,\n",
+        "         avg(CASE WHEN applicability = 'applicable' THEN confidence END) AS avg_confidence,\n",
+        "         max(extracted_at) AS extracted_at\n",
+        "  FROM creative_fingerprint\n",
+        "  WHERE source = 'model'\n",
+        "  GROUP BY creative_id, model\n",
+        "),\n",
+        "lv AS (  -- headline feature levels; blank = not applicable to this creative\n",
+        "  SELECT creative_id, model,\n",
+        "         max(CASE WHEN feature_name = 'hook_style' THEN nullif(feature_value, 'not_applicable') END) AS hook_style,\n",
+        "         max(CASE WHEN feature_name = 'core_message_appeal' THEN nullif(feature_value, 'not_applicable') END) AS message_appeal,\n",
+        "         max(CASE WHEN feature_name = 'cta_mechanism' THEN nullif(feature_value, 'not_applicable') END) AS cta_mechanism,\n",
+        "         max(CASE WHEN feature_name = 'talent_presence' THEN nullif(feature_value, 'not_applicable') END) AS talent_presence,\n",
+        "         max(CASE WHEN feature_name = 'dominant_color_tone' THEN nullif(feature_value, 'not_applicable') END) AS color_tone,\n",
+        "         max(CASE WHEN feature_name = 'scene_cut_velocity' THEN nullif(feature_value, 'not_applicable') END) AS pacing,\n",
+        "         max(CASE WHEN feature_name = 'first_brand_mention' THEN nullif(feature_value, 'not_applicable') END) AS brand_timing,\n",
+        "         max(CASE WHEN feature_name = 'audio_architecture' THEN nullif(feature_value, 'not_applicable') END) AS audio\n",
+        "  FROM creative_feature_levels\n",
+        "  WHERE fingerprint_source = 'model'\n",
+        "  GROUP BY creative_id, model\n",
+        ")\n",
+        "SELECT m.creative_id, m.brand, m.product_category, m.campaign_id, m.campaign_name,\n",
+        "       m.media_type, m.format, m.duration_s,\n",
+        "       coalesce(m.title, m.file_name) AS title,\n",
+        "       coalesce(m.collection, 'Unspecified') AS collection,\n",
+        "       coalesce(m.license, 'Unspecified') AS license,\n",
+        "       m.source_url, m.credit, m.volume_path,\n",
+        "       fp.model,\n",
+        "       CASE WHEN fp.creative_id IS NOT NULL THEN m.creative_id END AS fingerprinted_id,\n",
+        "       CASE WHEN m.media_type = 'video' THEN m.creative_id END AS video_id,\n",
+        "       CASE WHEN m.media_type = 'image' THEN m.creative_id END AS image_id,\n",
+        "       fp.n_applicable, fp.n_not_applicable, fp.n_unknown, fp.avg_confidence, fp.extracted_at,\n",
+        "       lv.hook_style, lv.message_appeal, lv.cta_mechanism, lv.talent_presence, lv.color_tone,\n",
+        "       lv.pacing, lv.brand_timing, lv.audio\n",
+        "FROM creative_manifest m\n",
+        "LEFT JOIN fp ON fp.creative_id = m.creative_id\n",
+        "LEFT JOIN lv ON lv.creative_id = fp.creative_id AND lv.model = fp.model\n",
+        "ORDER BY m.creative_id\n"
+      ],
+      "columns": [
+        {
+          "displayName": "Unknown share",
+          "description": "Share of applicable creative x feature cells where the model could not determine a value",
+          "expression": "TRY_DIVIDE(SUM(`n_unknown`), SUM(`n_applicable`) + SUM(`n_unknown`))"
+        }
+      ]
+    },
+    {
+      "name": "ds_feature_dist",
+      "displayName": "Feature levels where the feature applies (model)",
+      "queryLines": [
+        "-- One row per creative x feature where the feature applies (categories, yes/no, numeric bands).\n",
+        "WITH meta AS (\n",
+        "  SELECT feature_name, max(feature_label) AS feature_label, max(feature_category) AS feature_category\n",
+        "  FROM fingerprint_eval_coverage\n",
+        "  GROUP BY feature_name\n",
+        "),\n",
+        "approx AS (\n",
+        "  SELECT feature_name, max(CASE WHEN is_approximate THEN 1 ELSE 0 END) = 1 AS is_approximate\n",
+        "  FROM creative_fingerprint\n",
+        "  GROUP BY feature_name\n",
+        ")\n",
+        "SELECT l.creative_id, l.model, l.media_type, l.feature_name,\n",
+        "       coalesce(meta.feature_label, l.feature_name) AS feature_label,\n",
+        "       coalesce(meta.feature_category, f.feature_category) AS feature_category,\n",
+        "       coalesce(approx.is_approximate, false) AS is_approximate,\n",
+        "       concat(coalesce(meta.feature_label, l.feature_name),\n",
+        "              CASE WHEN approx.is_approximate THEN ' ≈' ELSE '' END) AS feature_display,\n",
+        "       l.status,\n",
+        "       CASE l.status WHEN 'applicable' THEN 'Applicable' WHEN 'not_applicable' THEN 'Not applicable'\n",
+        "            ELSE 'Unknown' END AS status_label,\n",
+        "       l.feature_value,\n",
+        "       CASE WHEN l.status = 'applicable' THEN l.numeric_value END AS numeric_value,\n",
+        "       CASE WHEN l.status = 'applicable' THEN f.confidence END AS confidence,\n",
+        "       f.unit\n",
+        "FROM creative_feature_levels l\n",
+        "LEFT JOIN creative_fingerprint f\n",
+        "  ON f.creative_id = l.creative_id AND f.feature_name = l.feature_name\n",
+        " AND f.model = l.model AND f.source = 'model'\n",
+        "LEFT JOIN meta ON meta.feature_name = l.feature_name\n",
+        "LEFT JOIN approx ON approx.feature_name = l.feature_name\n",
+        "WHERE l.fingerprint_source = 'model'\n",
+        "  AND l.status <> 'not_applicable'\n"
+      ]
+    },
+    {
+      "name": "ds_feature_status",
+      "displayName": "Applicability and confidence, all 18 features (model)",
+      "queryLines": [
+        "-- One row per creative x feature (all 18): applicability status and model confidence.\n",
+        "WITH meta AS (\n",
+        "  SELECT feature_name, max(feature_label) AS feature_label, max(feature_category) AS feature_category\n",
+        "  FROM fingerprint_eval_coverage\n",
+        "  GROUP BY feature_name\n",
+        "),\n",
+        "approx AS (\n",
+        "  SELECT feature_name, max(CASE WHEN is_approximate THEN 1 ELSE 0 END) = 1 AS is_approximate\n",
+        "  FROM creative_fingerprint\n",
+        "  GROUP BY feature_name\n",
+        ")\n",
+        "SELECT l.creative_id, l.model, l.media_type, l.feature_name,\n",
+        "       coalesce(meta.feature_label, l.feature_name) AS feature_label,\n",
+        "       coalesce(meta.feature_category, f.feature_category) AS feature_category,\n",
+        "       coalesce(approx.is_approximate, false) AS is_approximate,\n",
+        "       concat(coalesce(meta.feature_label, l.feature_name),\n",
+        "              CASE WHEN approx.is_approximate THEN ' ≈' ELSE '' END) AS feature_display,\n",
+        "       l.status,\n",
+        "       CASE l.status WHEN 'applicable' THEN 'Applicable' WHEN 'not_applicable' THEN 'Not applicable'\n",
+        "            ELSE 'Unknown' END AS status_label,\n",
+        "       l.feature_value,\n",
+        "       CASE WHEN l.status = 'applicable' THEN l.numeric_value END AS numeric_value,\n",
+        "       CASE WHEN l.status = 'applicable' THEN f.confidence END AS confidence,\n",
+        "       f.unit\n",
+        "FROM creative_feature_levels l\n",
+        "LEFT JOIN creative_fingerprint f\n",
+        "  ON f.creative_id = l.creative_id AND f.feature_name = l.feature_name\n",
+        " AND f.model = l.model AND f.source = 'model'\n",
+        "LEFT JOIN meta ON meta.feature_name = l.feature_name\n",
+        "LEFT JOIN approx ON approx.feature_name = l.feature_name\n",
+        "WHERE l.fingerprint_source = 'model'\n"
+      ]
+    },
+    {
+      "name": "ds_bands",
+      "displayName": "Numeric feature bands",
+      "queryLines": [
+        "-- How numeric features are banded into levels (insights.NUMERIC_BANDS).\n",
+        "WITH meta AS (\n",
+        "  SELECT feature_name, max(feature_label) AS feature_label FROM fingerprint_eval_coverage GROUP BY feature_name\n",
+        ")\n",
+        "SELECT b.feature_name, coalesce(meta.feature_label, b.feature_name) AS feature_label, b.media_type,\n",
+        "       b.feature_value AS band, b.lower_inclusive, b.upper_exclusive, b.unit,\n",
+        "       CASE WHEN b.upper_exclusive IS NULL\n",
+        "            THEN concat('≥ ', regexp_replace(CAST(b.lower_inclusive AS STRING), '\\\\.0$', ''))\n",
+        "            ELSE concat(regexp_replace(CAST(b.lower_inclusive AS STRING), '\\\\.0$', ''), ' to < ',\n",
+        "                        regexp_replace(CAST(b.upper_exclusive AS STRING), '\\\\.0$', '')) END AS band_range\n",
+        "FROM feature_bands b\n",
+        "LEFT JOIN meta ON meta.feature_name = b.feature_name\n",
+        "ORDER BY b.feature_name, b.media_type, b.lower_inclusive\n"
+      ]
+    },
+    {
+      "name": "ds_eval",
+      "displayName": "Fingerprint evaluation metrics",
+      "queryLines": [
+        "-- fingerprint_eval: one metric per feature x media type x reference source (n = rows scored).\n",
+        "SELECT model, feature_name, feature_label, feature_category, media_type, reference_source,\n",
+        "       output_type, is_approximate, metric, value, n, value * n AS value_x_n,\n",
+        "       mlflow_run_id, evaluated_at\n",
+        "FROM fingerprint_eval\n",
+        "WHERE value IS NOT NULL\n"
+      ],
+      "columns": [
+        {
+          "displayName": "Categorical accuracy",
+          "description": "n-weighted accuracy over category and yes/no features with a reference label",
+          "expression": "TRY_DIVIDE(SUM(CASE WHEN `metric` = 'accuracy' THEN `value_x_n` END), SUM(CASE WHEN `metric` = 'accuracy' THEN `n` END))"
+        },
+        {
+          "displayName": "Numeric within tolerance",
+          "description": "n-weighted share of numeric estimates within the feature tolerance",
+          "expression": "TRY_DIVIDE(SUM(CASE WHEN `metric` = 'within_tolerance' THEN `value_x_n` END), SUM(CASE WHEN `metric` = 'within_tolerance' THEN `n` END))"
+        },
+        {
+          "displayName": "Applicability agreement",
+          "description": "n-weighted share where applicable / not applicable / unknown matches the reference",
+          "expression": "TRY_DIVIDE(SUM(CASE WHEN `metric` = 'applicability_agreement' THEN `value_x_n` END), SUM(CASE WHEN `metric` = 'applicability_agreement' THEN `n` END))"
+        },
+        {
+          "displayName": "Features with a reference",
+          "description": "Features with at least one reference label",
+          "expression": "COUNT(DISTINCT `feature_name`)"
+        }
+      ]
+    },
+    {
+      "name": "ds_eval_feature",
+      "displayName": "Evaluation metric per feature",
+      "queryLines": [
+        "-- Per-feature metric rows for the bar chart; tempo (BPM) is reported as its own row.\n",
+        "SELECT model, feature_name,\n",
+        "       CASE WHEN metric = 'bpm_within_10' THEN 'Tempo (BPM, ±10) ≈'\n",
+        "            ELSE concat(feature_label, CASE WHEN is_approximate THEN ' ≈' ELSE '' END) END AS feature_display,\n",
+        "       feature_category, media_type, reference_source,\n",
+        "       CASE WHEN metric IN ('accuracy', 'within_tolerance', 'bpm_within_10') THEN 'Accuracy / within tolerance'\n",
+        "            WHEN metric = 'applicability_agreement' THEN 'Applicability agreement'\n",
+        "            ELSE 'Coverage (model returned a value)' END AS metric_group,\n",
+        "       metric, value, n, value * n AS value_x_n\n",
+        "FROM fingerprint_eval\n",
+        "WHERE metric IN ('accuracy', 'within_tolerance', 'bpm_within_10', 'applicability_agreement', 'coverage')\n",
+        "  AND value IS NOT NULL\n"
+      ],
+      "columns": [
+        {
+          "displayName": "Score",
+          "description": "n-weighted metric value",
+          "expression": "TRY_DIVIDE(SUM(`value_x_n`), SUM(`n`))"
+        }
+      ]
+    },
+    {
+      "name": "ds_eval_sources",
+      "displayName": "Features by reference source",
+      "queryLines": [
+        "-- Features per reference source (a feature can have labels from several sources).\n",
+        "SELECT model, feature_name, 'Measured' AS reference_coverage FROM fingerprint_eval_coverage WHERE n_measured > 0\n",
+        "UNION ALL\n",
+        "SELECT model, feature_name, 'Human' FROM fingerprint_eval_coverage WHERE n_human > 0\n",
+        "UNION ALL\n",
+        "SELECT model, feature_name, 'Dataset' FROM fingerprint_eval_coverage WHERE n_dataset > 0\n",
+        "UNION ALL\n",
+        "SELECT model, feature_name, 'Not yet evaluated' FROM fingerprint_eval_coverage WHERE status = 'not_yet_evaluated'\n"
+      ]
+    },
+    {
+      "name": "ds_eval_coverage",
+      "displayName": "Reference coverage per creative x feature",
+      "queryLines": [
+        "-- Every creative x feature where the feature applies to the creative's media type, with the source of its\n",
+        "-- reference label (or 'Not yet evaluated'). Media applicability is read from the model fingerprint, where\n",
+        "-- the taxonomy forces not_applicable outside a feature's media types.\n",
+        "WITH meta AS (\n",
+        "  SELECT feature_name, max(feature_label) AS feature_label, max(feature_category) AS feature_category\n",
+        "  FROM fingerprint_eval_coverage\n",
+        "  GROUP BY feature_name\n",
+        "),\n",
+        "approx AS (\n",
+        "  SELECT feature_name, max(CASE WHEN is_approximate THEN 1 ELSE 0 END) = 1 AS is_approximate\n",
+        "  FROM creative_fingerprint\n",
+        "  GROUP BY feature_name\n",
+        "),\n",
+        "feature_media AS (\n",
+        "  SELECT feature_name, media_type\n",
+        "  FROM creative_fingerprint\n",
+        "  WHERE source = 'model'\n",
+        "  GROUP BY feature_name, media_type\n",
+        "  HAVING max(CASE WHEN applicability <> 'not_applicable' THEN 1 ELSE 0 END) = 1\n",
+        "),\n",
+        "cells AS (\n",
+        "  SELECT m.creative_id, m.media_type, fm.feature_name\n",
+        "  FROM creative_manifest m JOIN feature_media fm ON fm.media_type = m.media_type\n",
+        ")\n",
+        "SELECT c.creative_id, c.media_type, c.feature_name,\n",
+        "       concat(coalesce(meta.feature_label, c.feature_name),\n",
+        "              CASE WHEN approx.is_approximate THEN ' ≈' ELSE '' END) AS feature_display,\n",
+        "       CASE r.source WHEN 'measured' THEN 'Measured' WHEN 'human' THEN 'Human' WHEN 'dataset' THEN 'Dataset'\n",
+        "            ELSE 'Not yet evaluated' END AS reference_coverage\n",
+        "FROM cells c\n",
+        "LEFT JOIN creative_reference_labels r ON r.creative_id = c.creative_id AND r.feature_name = c.feature_name\n",
+        "LEFT JOIN meta ON meta.feature_name = c.feature_name\n",
+        "LEFT JOIN approx ON approx.feature_name = c.feature_name\n"
+      ]
+    },
+    {
+      "name": "ds_eval_numeric",
+      "displayName": "Numeric features: MAE and tolerance",
+      "queryLines": [
+        "-- Numeric features: mean absolute error (in the feature's own unit) and share within tolerance.\n",
+        "WITH units AS (\n",
+        "  SELECT feature_name, media_type, max(unit) AS unit FROM creative_fingerprint GROUP BY feature_name, media_type\n",
+        ")\n",
+        "SELECT e.model, e.feature_name, e.feature_label, e.media_type, e.reference_source, u.unit,\n",
+        "       max(CASE WHEN e.metric = 'mae' THEN e.value END) AS mae,\n",
+        "       max(CASE WHEN e.metric = 'within_tolerance' THEN e.value END) AS within_tolerance,\n",
+        "       max(CASE WHEN e.metric = 'bpm_within_10' THEN e.value END) AS tempo_within_10_bpm,\n",
+        "       max(CASE WHEN e.metric = 'applicability_agreement' THEN e.value END) AS applicability_agreement,\n",
+        "       max(CASE WHEN e.metric = 'mae' THEN e.n END) AS n_scored\n",
+        "FROM fingerprint_eval e\n",
+        "LEFT JOIN units u ON u.feature_name = e.feature_name AND u.media_type = e.media_type\n",
+        "WHERE e.output_type NOT IN ('category', 'boolean')\n",
+        "GROUP BY e.model, e.feature_name, e.feature_label, e.media_type, e.reference_source, u.unit\n",
+        "HAVING max(CASE WHEN e.metric = 'mae' THEN e.value END) IS NOT NULL\n",
+        "ORDER BY e.feature_label, e.media_type\n"
+      ]
+    },
+    {
+      "name": "ds_runs",
+      "displayName": "Fingerprint extraction runs (latest attempt)",
+      "queryLines": [
+        "-- Latest extraction attempt per creative x model (fingerprint_runs keeps every attempt).\n",
+        "WITH r AS (\n",
+        "  SELECT fr.*,\n",
+        "         row_number() OVER (PARTITION BY fr.creative_id, fr.model ORDER BY fr.started_at DESC) AS rn,\n",
+        "         count(*) OVER (PARTITION BY fr.creative_id, fr.model) AS attempts\n",
+        "  FROM fingerprint_runs fr\n",
+        ")\n",
+        "SELECT r.creative_id, r.model, coalesce(m.media_type, 'unknown') AS media_type, m.brand,\n",
+        "       r.status, CASE WHEN r.status = 'ok' THEN 1 ELSE 0 END AS is_ok,\n",
+        "       CASE WHEN r.status = 'ok' THEN 0 ELSE 1 END AS is_failed,\n",
+        "       r.error, r.latency_s, r.started_at,\n",
+        "       CASE WHEN m.media_type = 'image' THEN 'n/a (image)' ELSE coalesce(r.video_mode, 'unknown') END AS video_mode,\n",
+        "       r.attempts\n",
+        "FROM r\n",
+        "LEFT JOIN creative_manifest m ON m.creative_id = r.creative_id\n",
+        "WHERE r.rn = 1\n",
+        "ORDER BY is_failed DESC, r.latency_s DESC\n"
+      ],
+      "columns": [
+        {
+          "displayName": "Median latency (s)",
+          "description": "Median wall time per creative, incl. retries",
+          "expression": "PERCENTILE(`latency_s`, 0.5)"
+        },
+        {
+          "displayName": "p95 latency (s)",
+          "description": "95th percentile wall time per creative",
+          "expression": "PERCENTILE(`latency_s`, 0.95)"
+        }
+      ]
+    },
+    {
+      "name": "ds_story",
+      "displayName": "Spend story headline (SIMULATED)",
+      "queryLines": [
+        "-- One row: how much simulated spend went to creatives with known weak patterns, like for like.\n",
+        "SELECT total_spend, red_flag_spend, red_flag_spend_share, red_flag_creatives, creatives,\n",
+        "       cpa_red_flag, cpa_clean, cpa_ratio, excess_cost, comparable_spend_share, headline\n",
+        "FROM campaign_story\n"
+      ]
+    },
+    {
+      "name": "ds_story_patterns",
+      "displayName": "Spend per weak pattern (SIMULATED)",
+      "queryLines": [
+        "-- Spend and like-for-like CPA per weak creative pattern (a creative can carry several patterns).\n",
+        "SELECT label, pattern, creatives, spend, spend_share, cpa_ratio_vs_clean, excess_cost\n",
+        "FROM campaign_story_patterns\n",
+        "ORDER BY excess_cost DESC\n"
+      ]
+    },
+    {
+      "name": "ds_lift_top",
+      "displayName": "Top feature lifts per KPI (SIMULATED)",
+      "queryLines": [
+        "-- The 12 feature levels with the largest |log lift| per KPI and fingerprint source.\n",
+        "WITH meta AS (\n",
+        "  SELECT feature_name, max(feature_label) AS feature_label, max(feature_category) AS feature_category\n",
+        "  FROM fingerprint_eval_coverage\n",
+        "  GROUP BY feature_name\n",
+        "),\n",
+        "approx AS (\n",
+        "  SELECT feature_name, max(CASE WHEN is_approximate THEN 1 ELSE 0 END) = 1 AS is_approximate\n",
+        "  FROM creative_fingerprint\n",
+        "  GROUP BY feature_name\n",
+        "),\n",
+        "planted AS (\n",
+        "  SELECT kpi, feature_name, feature_value,\n",
+        "         max(multiplier) AS planted_multiplier, max(description) AS planted_description\n",
+        "  FROM synthetic_truth_effects\n",
+        "  WHERE segment_id IS NULL\n",
+        "  GROUP BY kpi, feature_name, feature_value\n",
+        "),\n",
+        "l AS (\n",
+        "  SELECT fl.*,\n",
+        "         row_number() OVER (PARTITION BY fl.kpi, fl.fingerprint_source ORDER BY abs(ln(fl.lift)) DESC) AS lift_rank\n",
+        "  FROM feature_lift fl\n",
+        "  WHERE fl.lift > 0\n",
+        ")\n",
+        "SELECT upper(l.kpi) AS kpi_label, l.kpi, l.fingerprint_source, l.model,\n",
+        "       l.feature_name, coalesce(meta.feature_label, l.feature_name) AS feature_label, l.feature_value,\n",
+        "       concat(coalesce(meta.feature_label, l.feature_name), ': ', l.feature_value) AS level,\n",
+        "       l.feature_category, l.lift, l.lift_pct, l.z_score, l.effect,\n",
+        "       CASE WHEN abs(l.z_score) >= 2 THEN 'strong' WHEN abs(l.z_score) >= 1 THEN 'moderate'\n",
+        "            ELSE 'weak' END AS evidence,\n",
+        "       l.kpi_value, l.baseline_value, l.n_creatives, l.impressions, l.spend, l.lift_rank,\n",
+        "       p.planted_multiplier, p.planted_description\n",
+        "FROM l\n",
+        "LEFT JOIN planted p ON p.kpi = l.kpi AND p.feature_name = l.feature_name AND p.feature_value = l.feature_value\n",
+        "LEFT JOIN meta ON meta.feature_name = l.feature_name\n",
+        "WHERE l.lift_rank <= 12\n",
+        "ORDER BY l.kpi, l.fingerprint_source, l.lift_rank\n"
+      ]
+    },
+    {
+      "name": "ds_lift",
+      "displayName": "All feature lifts per KPI (SIMULATED)",
+      "queryLines": [
+        "-- Every feature level per KPI and fingerprint source: lift vs the channel x placement baseline.\n",
+        "WITH meta AS (\n",
+        "  SELECT feature_name, max(feature_label) AS feature_label, max(feature_category) AS feature_category\n",
+        "  FROM fingerprint_eval_coverage\n",
+        "  GROUP BY feature_name\n",
+        "),\n",
+        "approx AS (\n",
+        "  SELECT feature_name, max(CASE WHEN is_approximate THEN 1 ELSE 0 END) = 1 AS is_approximate\n",
+        "  FROM creative_fingerprint\n",
+        "  GROUP BY feature_name\n",
+        "),\n",
+        "planted AS (\n",
+        "  SELECT kpi, feature_name, feature_value,\n",
+        "         max(multiplier) AS planted_multiplier, max(description) AS planted_description\n",
+        "  FROM synthetic_truth_effects\n",
+        "  WHERE segment_id IS NULL\n",
+        "  GROUP BY kpi, feature_name, feature_value\n",
+        "),\n",
+        "l AS (\n",
+        "  SELECT fl.*,\n",
+        "         row_number() OVER (PARTITION BY fl.kpi, fl.fingerprint_source ORDER BY abs(ln(fl.lift)) DESC) AS lift_rank\n",
+        "  FROM feature_lift fl\n",
+        "  WHERE fl.lift > 0\n",
+        ")\n",
+        "SELECT upper(l.kpi) AS kpi_label, l.kpi, l.fingerprint_source, l.model,\n",
+        "       l.feature_name, coalesce(meta.feature_label, l.feature_name) AS feature_label, l.feature_value,\n",
+        "       concat(coalesce(meta.feature_label, l.feature_name), ': ', l.feature_value) AS level,\n",
+        "       l.feature_category, l.lift, l.lift_pct, l.z_score, l.effect,\n",
+        "       CASE WHEN abs(l.z_score) >= 2 THEN 'strong' WHEN abs(l.z_score) >= 1 THEN 'moderate'\n",
+        "            ELSE 'weak' END AS evidence,\n",
+        "       l.kpi_value, l.baseline_value, l.n_creatives, l.impressions, l.spend, l.lift_rank,\n",
+        "       p.planted_multiplier, p.planted_description\n",
+        "FROM l\n",
+        "LEFT JOIN planted p ON p.kpi = l.kpi AND p.feature_name = l.feature_name AND p.feature_value = l.feature_value\n",
+        "LEFT JOIN meta ON meta.feature_name = l.feature_name\n",
+        "ORDER BY l.kpi, l.fingerprint_source, l.lift_rank\n"
+      ]
+    },
+    {
+      "name": "ds_affinity",
+      "displayName": "Audience x feature affinity (SIMULATED)",
+      "queryLines": [
+        "-- Segment x feature level lift vs the segment's own channel x placement baseline. perf_index is in the\n",
+        "-- good direction (> 1 = better; CPA inverted). The 14 levels with the strongest evidence per KPI are kept.\n",
+        "WITH meta AS (\n",
+        "  SELECT feature_name, max(feature_label) AS feature_label, max(feature_category) AS feature_category\n",
+        "  FROM fingerprint_eval_coverage\n",
+        "  GROUP BY feature_name\n",
+        "),\n",
+        "approx AS (\n",
+        "  SELECT feature_name, max(CASE WHEN is_approximate THEN 1 ELSE 0 END) = 1 AS is_approximate\n",
+        "  FROM creative_fingerprint\n",
+        "  GROUP BY feature_name\n",
+        "),\n",
+        "a AS (\n",
+        "  SELECT x.*, CASE WHEN x.kpi = 'cpa' THEN 1 / x.lift ELSE x.lift END AS perf_index\n",
+        "  FROM audience_feature_affinity x\n",
+        "  WHERE x.lift > 0\n",
+        "),\n",
+        "top_levels AS (\n",
+        "  SELECT kpi, fingerprint_source, feature_name, feature_value,\n",
+        "         row_number() OVER (PARTITION BY kpi, fingerprint_source ORDER BY max(abs(z_score)) DESC) AS level_rank\n",
+        "  FROM a\n",
+        "  GROUP BY kpi, fingerprint_source, feature_name, feature_value\n",
+        ")\n",
+        "SELECT upper(a.kpi) AS kpi_label, a.kpi, a.fingerprint_source, a.segment_id,\n",
+        "       coalesce(a.segment_name, a.segment_id) AS segment_name,\n",
+        "       a.feature_name, a.feature_value,\n",
+        "       concat(coalesce(meta.feature_label, a.feature_name), ': ', a.feature_value) AS level,\n",
+        "       a.lift, a.lift_pct, a.perf_index, a.index_vs_all, a.z_score, a.effect,\n",
+        "       a.n_creatives, a.impressions, a.spend, t.level_rank\n",
+        "FROM a\n",
+        "JOIN top_levels t\n",
+        "  ON t.kpi = a.kpi AND t.fingerprint_source = a.fingerprint_source\n",
+        " AND t.feature_name = a.feature_name AND t.feature_value = a.feature_value\n",
+        "LEFT JOIN meta ON meta.feature_name = a.feature_name\n",
+        "WHERE t.level_rank <= 14\n"
+      ]
+    },
+    {
+      "name": "ds_recos",
+      "displayName": "Segment recommendations per creative (SIMULATED)",
+      "queryLines": [
+        "-- Top 3 audience segments per creative and KPI, scored from the model fingerprint's levels.\n",
+        "SELECT r.creative_id, m.brand, coalesce(m.title, m.file_name) AS title, m.media_type, m.format,\n",
+        "       upper(r.kpi) AS kpi_label, r.kpi, r.rank,\n",
+        "       coalesce(s.segment_name, r.segment_id) AS segment_name, r.segment_id,\n",
+        "       r.expected_index, r.expected_index - 1 AS expected_lift_pct, r.score, r.n_levels, r.top_drivers,\n",
+        "       r.fingerprint_source, r.model\n",
+        "FROM creative_segment_recommendations r\n",
+        "LEFT JOIN audience_segments s ON s.segment_id = r.segment_id\n",
+        "LEFT JOIN creative_manifest m ON m.creative_id = r.creative_id\n",
+        "ORDER BY r.creative_id, r.kpi, r.rank\n"
+      ]
+    },
+    {
+      "name": "ds_agreement",
+      "displayName": "Model vs reference lift agreement (SIMULATED)",
+      "queryLines": [
+        "-- The same lift computed from the model fingerprint and from the simulation reference, per level.\n",
+        "-- reference_basis: is the reference for the feature independent (measured / human / dataset labels) or the\n",
+        "-- same model run (judgment features until human labels exist, where agreement is expected)?\n",
+        "WITH meta AS (\n",
+        "  SELECT feature_name, max(feature_label) AS feature_label, max(feature_category) AS feature_category\n",
+        "  FROM fingerprint_eval_coverage\n",
+        "  GROUP BY feature_name\n",
+        "),\n",
+        "approx AS (\n",
+        "  SELECT feature_name, max(CASE WHEN is_approximate THEN 1 ELSE 0 END) = 1 AS is_approximate\n",
+        "  FROM creative_fingerprint\n",
+        "  GROUP BY feature_name\n",
+        "),\n",
+        "planted AS (\n",
+        "  SELECT kpi, feature_name, feature_value,\n",
+        "         max(multiplier) AS planted_multiplier, max(description) AS planted_description\n",
+        "  FROM synthetic_truth_effects\n",
+        "  WHERE segment_id IS NULL\n",
+        "  GROUP BY kpi, feature_name, feature_value\n",
+        "),\n",
+        "basis AS (\n",
+        "  SELECT feature_name, avg(CASE WHEN reference_source <> 'model' THEN 1.0 ELSE 0.0 END) AS independent_share\n",
+        "  FROM creative_simulation_reference\n",
+        "  GROUP BY feature_name\n",
+        "),\n",
+        "g AS (SELECT * FROM feature_lift WHERE fingerprint_source = 'reference' AND lift > 0),\n",
+        "mo AS (SELECT * FROM feature_lift WHERE fingerprint_source = 'model' AND lift > 0)\n",
+        "SELECT upper(g.kpi) AS kpi_label, g.kpi, g.feature_name, g.feature_value,\n",
+        "       concat(coalesce(meta.feature_label, g.feature_name), ': ', g.feature_value) AS level,\n",
+        "       g.lift AS lift_reference, mo.lift AS lift_model,\n",
+        "       ln(g.lift) AS log_lift_reference, ln(mo.lift) AS log_lift_model,\n",
+        "       CASE WHEN (g.lift > 1) = (mo.lift > 1) THEN 1 ELSE 0 END AS same_direction,\n",
+        "       CASE WHEN coalesce(b.independent_share, 0) >= 0.5\n",
+        "            THEN 'Independent reference (measured / human / dataset)'\n",
+        "            ELSE 'Reference = same model run (agreement expected)' END AS reference_basis,\n",
+        "       b.independent_share, g.n_creatives AS n_creatives_reference, mo.n_creatives AS n_creatives_model,\n",
+        "       p.planted_multiplier,\n",
+        "       CASE WHEN p.planted_multiplier IS NOT NULL THEN 1 ELSE 0 END AS is_planted,\n",
+        "       CASE WHEN p.planted_multiplier IS NOT NULL AND (mo.lift > 1) = (p.planted_multiplier > 1)\n",
+        "            THEN 1 ELSE 0 END AS planted_recovered_model\n",
+        "FROM g\n",
+        "JOIN mo ON mo.kpi = g.kpi AND mo.feature_name = g.feature_name AND mo.feature_value = g.feature_value\n",
+        "LEFT JOIN basis b ON b.feature_name = g.feature_name\n",
+        "LEFT JOIN planted p ON p.kpi = g.kpi AND p.feature_name = g.feature_name AND p.feature_value = g.feature_value\n",
+        "LEFT JOIN meta ON meta.feature_name = g.feature_name\n"
+      ],
+      "columns": [
+        {
+          "displayName": "Same-direction share",
+          "description": "Share of levels where model and reference lifts point the same way",
+          "expression": "AVG(`same_direction`)"
+        },
+        {
+          "displayName": "Lift correlation",
+          "description": "Pearson correlation of log lifts, model vs reference",
+          "expression": "CORR(`log_lift_reference`, `log_lift_model`)"
+        },
+        {
+          "displayName": "Planted effects recovered",
+          "description": "Broad planted effects whose direction the model-fingerprint lift recovers",
+          "expression": "TRY_DIVIDE(SUM(`planted_recovered_model`), SUM(`is_planted`))"
+        }
+      ]
+    }
+  ],
+  "pages": [
+    {
+      "name": "creative_fingerprint",
+      "displayName": "Creative Fingerprint",
+      "pageType": "PAGE_TYPE_CANVAS",
+      "layoutVersion": "GRID_V1",
+      "layout": [
+        {
+          "widget": {
+            "name": "p1_header",
+            "multilineTextboxSpec": {
+              "lines": [
+                "## Creative Fingerprint\n",
+                "Real, openly licensed ad creatives (images and short videos with audio) stored in a Unity Catalog volume and fingerprinted by a multimodal model through Unity Gateway into **18 features**. A feature that does not exist for a creative is *not applicable* (never zero, never a guess); a value the model could not determine is *unknown*. **≈ marks approximate features**: timestamps, shares of runtime, words per minute and tempo are model estimates, not measurements.\n"
+              ]
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 0,
+            "width": 12,
+            "height": 3
+          }
+        },
+        {
+          "widget": {
+            "name": "p1_filter_model",
+            "queries": [
+              {
+                "name": "p1_filter_model__ds_creatives",
+                "query": {
+                  "datasetName": "ds_creatives",
+                  "fields": [
+                    {
+                      "name": "model",
+                      "expression": "`model`"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              },
+              {
+                "name": "p1_filter_model__ds_feature_dist",
+                "query": {
+                  "datasetName": "ds_feature_dist",
+                  "fields": [
+                    {
+                      "name": "model",
+                      "expression": "`model`"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              },
+              {
+                "name": "p1_filter_model__ds_feature_status",
+                "query": {
+                  "datasetName": "ds_feature_status",
+                  "fields": [
+                    {
+                      "name": "model",
+                      "expression": "`model`"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "filter-multi-select",
+              "encodings": {
+                "fields": [
+                  {
+                    "fieldName": "model",
+                    "displayName": "Model",
+                    "queryName": "p1_filter_model__ds_creatives"
+                  },
+                  {
+                    "fieldName": "model",
+                    "displayName": "Model",
+                    "queryName": "p1_filter_model__ds_feature_dist"
+                  },
+                  {
+                    "fieldName": "model",
+                    "displayName": "Model",
+                    "queryName": "p1_filter_model__ds_feature_status"
+                  }
+                ]
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Model"
+              }
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 3,
+            "width": 3,
+            "height": 2
+          }
+        },
+        {
+          "widget": {
+            "name": "p1_filter_media",
+            "queries": [
+              {
+                "name": "p1_filter_media__ds_creatives",
+                "query": {
+                  "datasetName": "ds_creatives",
+                  "fields": [
+                    {
+                      "name": "media_type",
+                      "expression": "`media_type`"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              },
+              {
+                "name": "p1_filter_media__ds_feature_dist",
+                "query": {
+                  "datasetName": "ds_feature_dist",
+                  "fields": [
+                    {
+                      "name": "media_type",
+                      "expression": "`media_type`"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              },
+              {
+                "name": "p1_filter_media__ds_feature_status",
+                "query": {
+                  "datasetName": "ds_feature_status",
+                  "fields": [
+                    {
+                      "name": "media_type",
+                      "expression": "`media_type`"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              },
+              {
+                "name": "p1_filter_media__ds_bands",
+                "query": {
+                  "datasetName": "ds_bands",
+                  "fields": [
+                    {
+                      "name": "media_type",
+                      "expression": "`media_type`"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "filter-multi-select",
+              "encodings": {
+                "fields": [
+                  {
+                    "fieldName": "media_type",
+                    "displayName": "Media type",
+                    "queryName": "p1_filter_media__ds_creatives"
+                  },
+                  {
+                    "fieldName": "media_type",
+                    "displayName": "Media type",
+                    "queryName": "p1_filter_media__ds_feature_dist"
+                  },
+                  {
+                    "fieldName": "media_type",
+                    "displayName": "Media type",
+                    "queryName": "p1_filter_media__ds_feature_status"
+                  },
+                  {
+                    "fieldName": "media_type",
+                    "displayName": "Media type",
+                    "queryName": "p1_filter_media__ds_bands"
+                  }
+                ]
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Media type"
+              }
+            }
+          },
+          "position": {
+            "x": 3,
+            "y": 3,
+            "width": 3,
+            "height": 2
+          }
+        },
+        {
+          "widget": {
+            "name": "p1_filter_feature",
+            "queries": [
+              {
+                "name": "p1_filter_feature__ds_feature_dist",
+                "query": {
+                  "datasetName": "ds_feature_dist",
+                  "fields": [
+                    {
+                      "name": "feature_label",
+                      "expression": "`feature_label`"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              },
+              {
+                "name": "p1_filter_feature__ds_bands",
+                "query": {
+                  "datasetName": "ds_bands",
+                  "fields": [
+                    {
+                      "name": "feature_label",
+                      "expression": "`feature_label`"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "filter-single-select",
+              "encodings": {
+                "fields": [
+                  {
+                    "fieldName": "feature_label",
+                    "displayName": "Feature",
+                    "queryName": "p1_filter_feature__ds_feature_dist"
+                  },
+                  {
+                    "fieldName": "feature_label",
+                    "displayName": "Feature",
+                    "queryName": "p1_filter_feature__ds_bands"
+                  }
+                ]
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Feature"
+              },
+              "selection": {
+                "defaultSelection": {
+                  "values": {
+                    "dataType": "STRING",
+                    "values": [
+                      {
+                        "value": "Scene Cut Velocity"
+                      }
+                    ]
+                  }
+                }
+              }
+            }
+          },
+          "position": {
+            "x": 6,
+            "y": 3,
+            "width": 3,
+            "height": 2
+          }
+        },
+        {
+          "widget": {
+            "name": "p1_filter_creative",
+            "queries": [
+              {
+                "name": "p1_filter_creative__ds_creatives",
+                "query": {
+                  "datasetName": "ds_creatives",
+                  "fields": [
+                    {
+                      "name": "creative_id",
+                      "expression": "`creative_id`"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "filter-text-entry",
+              "encodings": {
+                "fields": [
+                  {
+                    "fieldName": "creative_id",
+                    "displayName": "Creative ID",
+                    "queryName": "p1_filter_creative__ds_creatives"
+                  }
+                ]
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Creative ID"
+              },
+              "matchMode": "contains",
+              "isCaseSensitive": false
+            }
+          },
+          "position": {
+            "x": 9,
+            "y": 3,
+            "width": 3,
+            "height": 2
+          }
+        },
+        {
+          "widget": {
+            "name": "p1_kpi_creatives",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "ds_creatives",
+                  "fields": [
+                    {
+                      "name": "countdistinct(creative_id)",
+                      "expression": "COUNT(DISTINCT `creative_id`)"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "counter",
+              "encodings": {
+                "value": {
+                  "fieldName": "countdistinct(creative_id)",
+                  "displayName": "Creatives"
+                }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Creatives",
+                "showDescription": true,
+                "description": "In the Unity Catalog volume"
+              }
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 5,
+            "width": 2,
+            "height": 3
+          }
+        },
+        {
+          "widget": {
+            "name": "p1_kpi_videos",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "ds_creatives",
+                  "fields": [
+                    {
+                      "name": "countdistinct(video_id)",
+                      "expression": "COUNT(DISTINCT `video_id`)"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "counter",
+              "encodings": {
+                "value": {
+                  "fieldName": "countdistinct(video_id)",
+                  "displayName": "Videos"
+                }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Videos",
+                "showDescription": true,
+                "description": "Short videos with audio"
+              }
+            }
+          },
+          "position": {
+            "x": 2,
+            "y": 5,
+            "width": 2,
+            "height": 3
+          }
+        },
+        {
+          "widget": {
+            "name": "p1_kpi_images",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "ds_creatives",
+                  "fields": [
+                    {
+                      "name": "countdistinct(image_id)",
+                      "expression": "COUNT(DISTINCT `image_id`)"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "counter",
+              "encodings": {
+                "value": {
+                  "fieldName": "countdistinct(image_id)",
+                  "displayName": "Images"
+                }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Images",
+                "showDescription": true,
+                "description": "Posters, banners, feed and story ads"
+              }
+            }
+          },
+          "position": {
+            "x": 4,
+            "y": 5,
+            "width": 2,
+            "height": 3
+          }
+        },
+        {
+          "widget": {
+            "name": "p1_kpi_fingerprinted",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "ds_creatives",
+                  "fields": [
+                    {
+                      "name": "countdistinct(fingerprinted_id)",
+                      "expression": "COUNT(DISTINCT `fingerprinted_id`)"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "counter",
+              "encodings": {
+                "value": {
+                  "fieldName": "countdistinct(fingerprinted_id)",
+                  "displayName": "Fingerprinted"
+                }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Fingerprinted",
+                "showDescription": true,
+                "description": "Creatives with model fingerprint rows"
+              }
+            }
+          },
+          "position": {
+            "x": 6,
+            "y": 5,
+            "width": 2,
+            "height": 3
+          }
+        },
+        {
+          "widget": {
+            "name": "p1_kpi_confidence",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "ds_creatives",
+                  "fields": [
+                    {
+                      "name": "avg(avg_confidence)",
+                      "expression": "AVG(`avg_confidence`)"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "counter",
+              "encodings": {
+                "value": {
+                  "fieldName": "avg(avg_confidence)",
+                  "displayName": "Avg model confidence",
+                  "format": {
+                    "type": "number-percent",
+                    "decimalPlaces": {
+                      "type": "max",
+                      "places": 1
+                    }
+                  }
+                }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Avg model confidence",
+                "showDescription": true,
+                "description": "Self-reported, applicable features"
+              }
+            }
+          },
+          "position": {
+            "x": 8,
+            "y": 5,
+            "width": 2,
+            "height": 3
+          }
+        },
+        {
+          "widget": {
+            "name": "p1_kpi_unknown",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "ds_creatives",
+                  "fields": [
+                    {
+                      "name": "measure(Unknown share)",
+                      "expression": "MEASURE(`Unknown share`)"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "counter",
+              "encodings": {
+                "value": {
+                  "fieldName": "measure(Unknown share)",
+                  "displayName": "Unknown share",
+                  "format": {
+                    "type": "number-percent",
+                    "decimalPlaces": {
+                      "type": "max",
+                      "places": 1
+                    }
+                  }
+                }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Unknown share",
+                "showDescription": true,
+                "description": "Applicable features with no usable value"
+              }
+            }
+          },
+          "position": {
+            "x": 10,
+            "y": 5,
+            "width": 2,
+            "height": 3
+          }
+        },
+        {
+          "widget": {
+            "name": "p1_by_collection",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "ds_creatives",
+                  "fields": [
+                    {
+                      "name": "collection",
+                      "expression": "`collection`"
+                    },
+                    {
+                      "name": "media_type",
+                      "expression": "`media_type`"
+                    },
+                    {
+                      "name": "countdistinct(creative_id)",
+                      "expression": "COUNT(DISTINCT `creative_id`)"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "version": 3,
+              "widgetType": "bar",
+              "encodings": {
+                "x": {
+                  "fieldName": "countdistinct(creative_id)",
+                  "scale": {
+                    "type": "quantitative"
+                  },
+                  "displayName": "Creatives"
+                },
+                "y": {
+                  "fieldName": "collection",
+                  "scale": {
+                    "type": "categorical",
+                    "sort": {
+                      "by": "x-reversed"
+                    }
+                  },
+                  "displayName": "Collection",
+                  "axis": {
+                    "hideTitle": true
+                  }
+                },
+                "color": {
+                  "fieldName": "media_type",
+                  "scale": {
+                    "type": "categorical",
+                    "mappings": [
+                      {
+                        "value": "video",
+                        "color": "#1F6FB2"
+                      },
+                      {
+                        "value": "image",
+                        "color": "#F2A541"
+                      }
+                    ]
+                  },
+                  "displayName": "Media type"
+                },
+                "label": {
+                  "show": true
+                }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Creatives by collection"
+              }
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 8,
+            "width": 4,
+            "height": 6
+          }
+        },
+        {
+          "widget": {
+            "name": "p1_by_license",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "ds_creatives",
+                  "fields": [
+                    {
+                      "name": "license",
+                      "expression": "`license`"
+                    },
+                    {
+                      "name": "media_type",
+                      "expression": "`media_type`"
+                    },
+                    {
+                      "name": "countdistinct(creative_id)",
+                      "expression": "COUNT(DISTINCT `creative_id`)"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "version": 3,
+              "widgetType": "bar",
+              "encodings": {
+                "x": {
+                  "fieldName": "countdistinct(creative_id)",
+                  "scale": {
+                    "type": "quantitative"
+                  },
+                  "displayName": "Creatives"
+                },
+                "y": {
+                  "fieldName": "license",
+                  "scale": {
+                    "type": "categorical",
+                    "sort": {
+                      "by": "x-reversed"
+                    }
+                  },
+                  "displayName": "License",
+                  "axis": {
+                    "hideTitle": true
+                  }
+                },
+                "color": {
+                  "fieldName": "media_type",
+                  "scale": {
+                    "type": "categorical",
+                    "mappings": [
+                      {
+                        "value": "video",
+                        "color": "#1F6FB2"
+                      },
+                      {
+                        "value": "image",
+                        "color": "#F2A541"
+                      }
+                    ]
+                  },
+                  "displayName": "Media type"
+                },
+                "label": {
+                  "show": true
+                }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Creatives by license"
+              }
+            }
+          },
+          "position": {
+            "x": 4,
+            "y": 8,
+            "width": 4,
+            "height": 6
+          }
+        },
+        {
+          "widget": {
+            "name": "p1_by_format",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "ds_creatives",
+                  "fields": [
+                    {
+                      "name": "format",
+                      "expression": "`format`"
+                    },
+                    {
+                      "name": "media_type",
+                      "expression": "`media_type`"
+                    },
+                    {
+                      "name": "countdistinct(creative_id)",
+                      "expression": "COUNT(DISTINCT `creative_id`)"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "version": 3,
+              "widgetType": "bar",
+              "encodings": {
+                "x": {
+                  "fieldName": "countdistinct(creative_id)",
+                  "scale": {
+                    "type": "quantitative"
+                  },
+                  "displayName": "Creatives"
+                },
+                "y": {
+                  "fieldName": "format",
+                  "scale": {
+                    "type": "categorical",
+                    "sort": {
+                      "by": "x-reversed"
+                    }
+                  },
+                  "displayName": "Format",
+                  "axis": {
+                    "hideTitle": true
+                  }
+                },
+                "color": {
+                  "fieldName": "media_type",
+                  "scale": {
+                    "type": "categorical",
+                    "mappings": [
+                      {
+                        "value": "video",
+                        "color": "#1F6FB2"
+                      },
+                      {
+                        "value": "image",
+                        "color": "#F2A541"
+                      }
+                    ]
+                  },
+                  "displayName": "Media type"
+                },
+                "label": {
+                  "show": true
+                }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Creatives by format"
+              }
+            }
+          },
+          "position": {
+            "x": 8,
+            "y": 8,
+            "width": 4,
+            "height": 6
+          }
+        },
+        {
+          "widget": {
+            "name": "p1_sec_features",
+            "multilineTextboxSpec": {
+              "lines": [
+                "### Feature distribution\n",
+                "Pick a feature in the **Feature** filter. Levels are the taxonomy categories, yes / no, or business bands for numeric features (thresholds on the right). *Unknown* = the feature applies but the model returned no usable value.\n"
+              ]
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 14,
+            "width": 12,
+            "height": 2
+          }
+        },
+        {
+          "widget": {
+            "name": "p1_feature_levels",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "ds_feature_dist",
+                  "fields": [
+                    {
+                      "name": "feature_value",
+                      "expression": "`feature_value`"
+                    },
+                    {
+                      "name": "media_type",
+                      "expression": "`media_type`"
+                    },
+                    {
+                      "name": "countdistinct(creative_id)",
+                      "expression": "COUNT(DISTINCT `creative_id`)"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "version": 3,
+              "widgetType": "bar",
+              "encodings": {
+                "x": {
+                  "fieldName": "countdistinct(creative_id)",
+                  "scale": {
+                    "type": "quantitative"
+                  },
+                  "displayName": "Creatives"
+                },
+                "y": {
+                  "fieldName": "feature_value",
+                  "scale": {
+                    "type": "categorical",
+                    "sort": {
+                      "by": "x-reversed"
+                    }
+                  },
+                  "displayName": "Level",
+                  "axis": {
+                    "hideTitle": true
+                  }
+                },
+                "color": {
+                  "fieldName": "media_type",
+                  "scale": {
+                    "type": "categorical",
+                    "mappings": [
+                      {
+                        "value": "video",
+                        "color": "#1F6FB2"
+                      },
+                      {
+                        "value": "image",
+                        "color": "#F2A541"
+                      }
+                    ]
+                  },
+                  "displayName": "Media type"
+                },
+                "label": {
+                  "show": true
+                }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Level distribution of the selected feature (model)",
+                "showDescription": true,
+                "description": "Creatives where the feature applies"
+              }
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 16,
+            "width": 5,
+            "height": 7
+          }
+        },
+        {
+          "widget": {
+            "name": "p1_feature_spread",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "ds_feature_dist",
+                  "fields": [
+                    {
+                      "name": "media_type",
+                      "expression": "`media_type`"
+                    },
+                    {
+                      "name": "numeric_value",
+                      "expression": "`numeric_value`"
+                    }
+                  ],
+                  "disaggregated": true
+                }
+              }
+            ],
+            "spec": {
+              "version": 1,
+              "widgetType": "box",
+              "encodings": {
+                "x": {
+                  "fieldName": "media_type",
+                  "displayName": "Media type"
+                },
+                "y": {
+                  "fieldName": "numeric_value",
+                  "displayName": "Value (feature unit)",
+                  "scale": {
+                    "type": "quantitative"
+                  }
+                }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Value spread (numeric features)",
+                "showDescription": true,
+                "description": "Raw model estimates in the feature's own unit"
+              }
+            }
+          },
+          "position": {
+            "x": 5,
+            "y": 16,
+            "width": 4,
+            "height": 7
+          }
+        },
+        {
+          "widget": {
+            "name": "p1_bands",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "ds_bands",
+                  "fields": [
+                    {
+                      "name": "media_type",
+                      "expression": "`media_type`"
+                    },
+                    {
+                      "name": "band",
+                      "expression": "`band`"
+                    },
+                    {
+                      "name": "band_range",
+                      "expression": "`band_range`"
+                    },
+                    {
+                      "name": "unit",
+                      "expression": "`unit`"
+                    }
+                  ],
+                  "disaggregated": true
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "table",
+              "encodings": {
+                "columns": [
+                  {
+                    "fieldName": "media_type",
+                    "displayName": "Media"
+                  },
+                  {
+                    "fieldName": "band",
+                    "displayName": "Band"
+                  },
+                  {
+                    "fieldName": "band_range",
+                    "displayName": "Range"
+                  },
+                  {
+                    "fieldName": "unit",
+                    "displayName": "Unit"
+                  }
+                ]
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Band thresholds",
+                "showDescription": true,
+                "description": "Numeric features only"
+              },
+              "itemsPerPage": 25,
+              "condensed": true,
+              "withRowNumber": false
+            }
+          },
+          "position": {
+            "x": 9,
+            "y": 16,
+            "width": 3,
+            "height": 7
+          }
+        },
+        {
+          "widget": {
+            "name": "p1_sec_status",
+            "multilineTextboxSpec": {
+              "lines": [
+                "### Applicability, unknowns and confidence across all 18 features\n"
+              ]
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 23,
+            "width": 12,
+            "height": 1
+          }
+        },
+        {
+          "widget": {
+            "name": "p1_applicability",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "ds_feature_status",
+                  "fields": [
+                    {
+                      "name": "feature_display",
+                      "expression": "`feature_display`"
+                    },
+                    {
+                      "name": "status_label",
+                      "expression": "`status_label`"
+                    },
+                    {
+                      "name": "count(creative_id)",
+                      "expression": "COUNT(`creative_id`)"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "version": 3,
+              "widgetType": "bar",
+              "encodings": {
+                "x": {
+                  "fieldName": "count(creative_id)",
+                  "scale": {
+                    "type": "quantitative"
+                  },
+                  "displayName": "Creative x feature rows"
+                },
+                "y": {
+                  "fieldName": "feature_display",
+                  "scale": {
+                    "type": "categorical"
+                  },
+                  "displayName": "Feature",
+                  "axis": {
+                    "hideTitle": true
+                  }
+                },
+                "color": {
+                  "fieldName": "status_label",
+                  "scale": {
+                    "type": "categorical",
+                    "mappings": [
+                      {
+                        "value": "Applicable",
+                        "color": "#1F6FB2"
+                      },
+                      {
+                        "value": "Unknown",
+                        "color": "#F2A541"
+                      },
+                      {
+                        "value": "Not applicable",
+                        "color": "#D5DBE3"
+                      }
+                    ]
+                  },
+                  "displayName": "Status"
+                }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Applicable / not applicable / unknown per feature",
+                "showDescription": true,
+                "description": "Not applicable is forced by media type (audio on an image) or stated by the model (no speech)"
+              },
+              "mark": {
+                "layout": "stack-100"
+              }
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 24,
+            "width": 6,
+            "height": 9
+          }
+        },
+        {
+          "widget": {
+            "name": "p1_confidence",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "ds_feature_status",
+                  "fields": [
+                    {
+                      "name": "feature_display",
+                      "expression": "`feature_display`"
+                    },
+                    {
+                      "name": "media_type",
+                      "expression": "`media_type`"
+                    },
+                    {
+                      "name": "avg(confidence)",
+                      "expression": "AVG(`confidence`)"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "version": 3,
+              "widgetType": "bar",
+              "encodings": {
+                "x": {
+                  "fieldName": "avg(confidence)",
+                  "scale": {
+                    "type": "quantitative"
+                  },
+                  "displayName": "Avg confidence",
+                  "format": {
+                    "type": "number-percent",
+                    "decimalPlaces": {
+                      "type": "max",
+                      "places": 1
+                    }
+                  }
+                },
+                "y": {
+                  "fieldName": "feature_display",
+                  "scale": {
+                    "type": "categorical"
+                  },
+                  "displayName": "Feature",
+                  "axis": {
+                    "hideTitle": true
+                  }
+                },
+                "color": {
+                  "fieldName": "media_type",
+                  "scale": {
+                    "type": "categorical",
+                    "mappings": [
+                      {
+                        "value": "video",
+                        "color": "#1F6FB2"
+                      },
+                      {
+                        "value": "image",
+                        "color": "#F2A541"
+                      }
+                    ]
+                  },
+                  "displayName": "Media type"
+                }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Model confidence per feature",
+                "showDescription": true,
+                "description": "Self-reported probability that the value is correct (applicable values). ≈ = approximate"
+              },
+              "mark": {
+                "layout": "group"
+              }
+            }
+          },
+          "position": {
+            "x": 6,
+            "y": 24,
+            "width": 6,
+            "height": 9
+          }
+        },
+        {
+          "widget": {
+            "name": "p1_sec_browser",
+            "multilineTextboxSpec": {
+              "lines": [
+                "### Creative browser\n",
+                "One row per creative. Click a title to open its open-licensed source page; narrow down with **Creative ID**. A blank level means not applicable (e.g. pacing on an image).\n"
+              ]
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 33,
+            "width": 12,
+            "height": 2
+          }
+        },
+        {
+          "widget": {
+            "name": "p1_browser",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "ds_creatives",
+                  "fields": [
+                    {
+                      "name": "creative_id",
+                      "expression": "`creative_id`"
+                    },
+                    {
+                      "name": "brand",
+                      "expression": "`brand`"
+                    },
+                    {
+                      "name": "title",
+                      "expression": "`title`"
+                    },
+                    {
+                      "name": "collection",
+                      "expression": "`collection`"
+                    },
+                    {
+                      "name": "media_type",
+                      "expression": "`media_type`"
+                    },
+                    {
+                      "name": "format",
+                      "expression": "`format`"
+                    },
+                    {
+                      "name": "duration_s",
+                      "expression": "`duration_s`"
+                    },
+                    {
+                      "name": "hook_style",
+                      "expression": "`hook_style`"
+                    },
+                    {
+                      "name": "message_appeal",
+                      "expression": "`message_appeal`"
+                    },
+                    {
+                      "name": "cta_mechanism",
+                      "expression": "`cta_mechanism`"
+                    },
+                    {
+                      "name": "talent_presence",
+                      "expression": "`talent_presence`"
+                    },
+                    {
+                      "name": "color_tone",
+                      "expression": "`color_tone`"
+                    },
+                    {
+                      "name": "pacing",
+                      "expression": "`pacing`"
+                    },
+                    {
+                      "name": "brand_timing",
+                      "expression": "`brand_timing`"
+                    },
+                    {
+                      "name": "audio",
+                      "expression": "`audio`"
+                    },
+                    {
+                      "name": "avg_confidence",
+                      "expression": "`avg_confidence`"
+                    },
+                    {
+                      "name": "n_unknown",
+                      "expression": "`n_unknown`"
+                    },
+                    {
+                      "name": "license",
+                      "expression": "`license`"
+                    },
+                    {
+                      "name": "credit",
+                      "expression": "`credit`"
+                    },
+                    {
+                      "name": "model",
+                      "expression": "`model`"
+                    },
+                    {
+                      "name": "source_url",
+                      "expression": "`source_url`"
+                    }
+                  ],
+                  "disaggregated": true
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "table",
+              "encodings": {
+                "columns": [
+                  {
+                    "fieldName": "creative_id",
+                    "displayName": "Creative"
+                  },
+                  {
+                    "fieldName": "brand",
+                    "displayName": "Brand"
+                  },
+                  {
+                    "fieldName": "title",
+                    "displayName": "Title",
+                    "displayAs": "link",
+                    "linkUrlTemplate": "{{ source_url }}",
+                    "linkTextTemplate": "{{ @ }}",
+                    "linkTitleTemplate": "Open the source page",
+                    "linkOpenInNewTab": true
+                  },
+                  {
+                    "fieldName": "collection",
+                    "displayName": "Collection"
+                  },
+                  {
+                    "fieldName": "media_type",
+                    "displayName": "Media"
+                  },
+                  {
+                    "fieldName": "format",
+                    "displayName": "Format"
+                  },
+                  {
+                    "fieldName": "duration_s",
+                    "displayName": "Duration (s)",
+                    "format": {
+                      "type": "number",
+                      "decimalPlaces": {
+                        "type": "max",
+                        "places": 1
+                      }
+                    }
+                  },
+                  {
+                    "fieldName": "hook_style",
+                    "displayName": "Hook"
+                  },
+                  {
+                    "fieldName": "message_appeal",
+                    "displayName": "Message appeal"
+                  },
+                  {
+                    "fieldName": "cta_mechanism",
+                    "displayName": "CTA"
+                  },
+                  {
+                    "fieldName": "talent_presence",
+                    "displayName": "Talent"
+                  },
+                  {
+                    "fieldName": "color_tone",
+                    "displayName": "Color tone"
+                  },
+                  {
+                    "fieldName": "pacing",
+                    "displayName": "Pacing"
+                  },
+                  {
+                    "fieldName": "brand_timing",
+                    "displayName": "First brand mention"
+                  },
+                  {
+                    "fieldName": "audio",
+                    "displayName": "Audio"
+                  },
+                  {
+                    "fieldName": "avg_confidence",
+                    "displayName": "Avg confidence",
+                    "format": {
+                      "type": "number-percent",
+                      "decimalPlaces": {
+                        "type": "max",
+                        "places": 1
+                      }
+                    }
+                  },
+                  {
+                    "fieldName": "n_unknown",
+                    "displayName": "Unknown features"
+                  },
+                  {
+                    "fieldName": "license",
+                    "displayName": "License"
+                  },
+                  {
+                    "fieldName": "credit",
+                    "displayName": "Credit"
+                  },
+                  {
+                    "fieldName": "model",
+                    "displayName": "Model"
+                  }
+                ]
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Creatives and their fingerprint (model)"
+              },
+              "itemsPerPage": 25,
+              "condensed": true,
+              "withRowNumber": false
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 35,
+            "width": 12,
+            "height": 10
+          }
+        }
+      ]
+    },
+    {
+      "name": "evaluation",
+      "displayName": "Evaluation",
+      "pageType": "PAGE_TYPE_CANVAS",
+      "layoutVersion": "GRID_V1",
+      "layout": [
+        {
+          "widget": {
+            "name": "p2_header",
+            "multilineTextboxSpec": {
+              "lines": [
+                "## Evaluation: how good is the fingerprint?\n",
+                "Real creatives have no answer key, so the model is compared with **reference labels** that record their source: **measured** with tools (ffmpeg scene detection, pixel statistics, audio analysis, speech-to-text), **human** labels (MLflow labeling session) and **dataset** annotations shipped with an open dataset. Features without a reference are *not yet evaluated*, never scored. Every evaluation run is logged to MLflow.\n"
+              ]
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 0,
+            "width": 12,
+            "height": 3
+          }
+        },
+        {
+          "widget": {
+            "name": "p2_filter_model",
+            "queries": [
+              {
+                "name": "p2_filter_model__ds_eval",
+                "query": {
+                  "datasetName": "ds_eval",
+                  "fields": [
+                    {
+                      "name": "model",
+                      "expression": "`model`"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              },
+              {
+                "name": "p2_filter_model__ds_eval_feature",
+                "query": {
+                  "datasetName": "ds_eval_feature",
+                  "fields": [
+                    {
+                      "name": "model",
+                      "expression": "`model`"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              },
+              {
+                "name": "p2_filter_model__ds_eval_sources",
+                "query": {
+                  "datasetName": "ds_eval_sources",
+                  "fields": [
+                    {
+                      "name": "model",
+                      "expression": "`model`"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              },
+              {
+                "name": "p2_filter_model__ds_eval_numeric",
+                "query": {
+                  "datasetName": "ds_eval_numeric",
+                  "fields": [
+                    {
+                      "name": "model",
+                      "expression": "`model`"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              },
+              {
+                "name": "p2_filter_model__ds_runs",
+                "query": {
+                  "datasetName": "ds_runs",
+                  "fields": [
+                    {
+                      "name": "model",
+                      "expression": "`model`"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "filter-multi-select",
+              "encodings": {
+                "fields": [
+                  {
+                    "fieldName": "model",
+                    "displayName": "Model",
+                    "queryName": "p2_filter_model__ds_eval"
+                  },
+                  {
+                    "fieldName": "model",
+                    "displayName": "Model",
+                    "queryName": "p2_filter_model__ds_eval_feature"
+                  },
+                  {
+                    "fieldName": "model",
+                    "displayName": "Model",
+                    "queryName": "p2_filter_model__ds_eval_sources"
+                  },
+                  {
+                    "fieldName": "model",
+                    "displayName": "Model",
+                    "queryName": "p2_filter_model__ds_eval_numeric"
+                  },
+                  {
+                    "fieldName": "model",
+                    "displayName": "Model",
+                    "queryName": "p2_filter_model__ds_runs"
+                  }
+                ]
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Model"
+              }
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 3,
+            "width": 3,
+            "height": 2
+          }
+        },
+        {
+          "widget": {
+            "name": "p2_filter_source",
+            "queries": [
+              {
+                "name": "p2_filter_source__ds_eval",
+                "query": {
+                  "datasetName": "ds_eval",
+                  "fields": [
+                    {
+                      "name": "reference_source",
+                      "expression": "`reference_source`"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              },
+              {
+                "name": "p2_filter_source__ds_eval_feature",
+                "query": {
+                  "datasetName": "ds_eval_feature",
+                  "fields": [
+                    {
+                      "name": "reference_source",
+                      "expression": "`reference_source`"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              },
+              {
+                "name": "p2_filter_source__ds_eval_numeric",
+                "query": {
+                  "datasetName": "ds_eval_numeric",
+                  "fields": [
+                    {
+                      "name": "reference_source",
+                      "expression": "`reference_source`"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "filter-multi-select",
+              "encodings": {
+                "fields": [
+                  {
+                    "fieldName": "reference_source",
+                    "displayName": "Reference source",
+                    "queryName": "p2_filter_source__ds_eval"
+                  },
+                  {
+                    "fieldName": "reference_source",
+                    "displayName": "Reference source",
+                    "queryName": "p2_filter_source__ds_eval_feature"
+                  },
+                  {
+                    "fieldName": "reference_source",
+                    "displayName": "Reference source",
+                    "queryName": "p2_filter_source__ds_eval_numeric"
+                  }
+                ]
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Reference source"
+              }
+            }
+          },
+          "position": {
+            "x": 3,
+            "y": 3,
+            "width": 3,
+            "height": 2
+          }
+        },
+        {
+          "widget": {
+            "name": "p2_filter_media",
+            "queries": [
+              {
+                "name": "p2_filter_media__ds_eval",
+                "query": {
+                  "datasetName": "ds_eval",
+                  "fields": [
+                    {
+                      "name": "media_type",
+                      "expression": "`media_type`"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              },
+              {
+                "name": "p2_filter_media__ds_eval_feature",
+                "query": {
+                  "datasetName": "ds_eval_feature",
+                  "fields": [
+                    {
+                      "name": "media_type",
+                      "expression": "`media_type`"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              },
+              {
+                "name": "p2_filter_media__ds_eval_coverage",
+                "query": {
+                  "datasetName": "ds_eval_coverage",
+                  "fields": [
+                    {
+                      "name": "media_type",
+                      "expression": "`media_type`"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              },
+              {
+                "name": "p2_filter_media__ds_eval_numeric",
+                "query": {
+                  "datasetName": "ds_eval_numeric",
+                  "fields": [
+                    {
+                      "name": "media_type",
+                      "expression": "`media_type`"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              },
+              {
+                "name": "p2_filter_media__ds_runs",
+                "query": {
+                  "datasetName": "ds_runs",
+                  "fields": [
+                    {
+                      "name": "media_type",
+                      "expression": "`media_type`"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "filter-multi-select",
+              "encodings": {
+                "fields": [
+                  {
+                    "fieldName": "media_type",
+                    "displayName": "Media type",
+                    "queryName": "p2_filter_media__ds_eval"
+                  },
+                  {
+                    "fieldName": "media_type",
+                    "displayName": "Media type",
+                    "queryName": "p2_filter_media__ds_eval_feature"
+                  },
+                  {
+                    "fieldName": "media_type",
+                    "displayName": "Media type",
+                    "queryName": "p2_filter_media__ds_eval_coverage"
+                  },
+                  {
+                    "fieldName": "media_type",
+                    "displayName": "Media type",
+                    "queryName": "p2_filter_media__ds_eval_numeric"
+                  },
+                  {
+                    "fieldName": "media_type",
+                    "displayName": "Media type",
+                    "queryName": "p2_filter_media__ds_runs"
+                  }
+                ]
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Media type"
+              }
+            }
+          },
+          "position": {
+            "x": 6,
+            "y": 3,
+            "width": 3,
+            "height": 2
+          }
+        },
+        {
+          "widget": {
+            "name": "p2_filter_metric",
+            "queries": [
+              {
+                "name": "p2_filter_metric__ds_eval_feature",
+                "query": {
+                  "datasetName": "ds_eval_feature",
+                  "fields": [
+                    {
+                      "name": "metric_group",
+                      "expression": "`metric_group`"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "filter-single-select",
+              "encodings": {
+                "fields": [
+                  {
+                    "fieldName": "metric_group",
+                    "displayName": "Metric (per-feature chart)",
+                    "queryName": "p2_filter_metric__ds_eval_feature"
+                  }
+                ]
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Metric (per-feature chart)"
+              },
+              "selection": {
+                "defaultSelection": {
+                  "values": {
+                    "dataType": "STRING",
+                    "values": [
+                      {
+                        "value": "Accuracy / within tolerance"
+                      }
+                    ]
+                  }
+                }
+              }
+            }
+          },
+          "position": {
+            "x": 9,
+            "y": 3,
+            "width": 3,
+            "height": 2
+          }
+        },
+        {
+          "widget": {
+            "name": "p2_kpi_accuracy",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "ds_eval",
+                  "fields": [
+                    {
+                      "name": "measure(Categorical accuracy)",
+                      "expression": "MEASURE(`Categorical accuracy`)"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "counter",
+              "encodings": {
+                "value": {
+                  "fieldName": "measure(Categorical accuracy)",
+                  "displayName": "Categorical accuracy",
+                  "format": {
+                    "type": "number-percent",
+                    "decimalPlaces": {
+                      "type": "max",
+                      "places": 1
+                    }
+                  }
+                }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Categorical accuracy",
+                "showDescription": true,
+                "description": "Category and yes / no features, n-weighted"
+              }
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 5,
+            "width": 3,
+            "height": 3
+          }
+        },
+        {
+          "widget": {
+            "name": "p2_kpi_tolerance",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "ds_eval",
+                  "fields": [
+                    {
+                      "name": "measure(Numeric within tolerance)",
+                      "expression": "MEASURE(`Numeric within tolerance`)"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "counter",
+              "encodings": {
+                "value": {
+                  "fieldName": "measure(Numeric within tolerance)",
+                  "displayName": "Numeric within tolerance",
+                  "format": {
+                    "type": "number-percent",
+                    "decimalPlaces": {
+                      "type": "max",
+                      "places": 1
+                    }
+                  }
+                }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Numeric within tolerance",
+                "showDescription": true,
+                "description": "±1.5 s timestamps · ±15 pts shares · ±0.2 scores · ±25 wpm · ±0.25 energy"
+              }
+            }
+          },
+          "position": {
+            "x": 3,
+            "y": 5,
+            "width": 3,
+            "height": 3
+          }
+        },
+        {
+          "widget": {
+            "name": "p2_kpi_applicability",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "ds_eval",
+                  "fields": [
+                    {
+                      "name": "measure(Applicability agreement)",
+                      "expression": "MEASURE(`Applicability agreement`)"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "counter",
+              "encodings": {
+                "value": {
+                  "fieldName": "measure(Applicability agreement)",
+                  "displayName": "Applicability agreement",
+                  "format": {
+                    "type": "number-percent",
+                    "decimalPlaces": {
+                      "type": "max",
+                      "places": 1
+                    }
+                  }
+                }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Applicability agreement",
+                "showDescription": true,
+                "description": "Not applicable where the reference says so (e.g. no speech)"
+              }
+            }
+          },
+          "position": {
+            "x": 6,
+            "y": 5,
+            "width": 3,
+            "height": 3
+          }
+        },
+        {
+          "widget": {
+            "name": "p2_kpi_features",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "ds_eval",
+                  "fields": [
+                    {
+                      "name": "measure(Features with a reference)",
+                      "expression": "MEASURE(`Features with a reference`)"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "counter",
+              "encodings": {
+                "value": {
+                  "fieldName": "measure(Features with a reference)",
+                  "displayName": "Features evaluated",
+                  "format": {
+                    "type": "number-plain",
+                    "decimalPlaces": {
+                      "type": "max",
+                      "places": 0
+                    }
+                  },
+                  "formatTemplate": "{{ @formatted }} of 18"
+                }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Features evaluated",
+                "showDescription": true,
+                "description": "The rest are not yet evaluated"
+              }
+            }
+          },
+          "position": {
+            "x": 9,
+            "y": 5,
+            "width": 3,
+            "height": 3
+          }
+        },
+        {
+          "widget": {
+            "name": "p2_by_feature",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "ds_eval_feature",
+                  "fields": [
+                    {
+                      "name": "feature_display",
+                      "expression": "`feature_display`"
+                    },
+                    {
+                      "name": "reference_source",
+                      "expression": "`reference_source`"
+                    },
+                    {
+                      "name": "measure(Score)",
+                      "expression": "MEASURE(`Score`)"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "version": 3,
+              "widgetType": "bar",
+              "encodings": {
+                "x": {
+                  "fieldName": "measure(Score)",
+                  "scale": {
+                    "type": "quantitative"
+                  },
+                  "displayName": "Score",
+                  "format": {
+                    "type": "number-percent",
+                    "decimalPlaces": {
+                      "type": "max",
+                      "places": 1
+                    }
+                  }
+                },
+                "y": {
+                  "fieldName": "feature_display",
+                  "scale": {
+                    "type": "categorical",
+                    "sort": {
+                      "by": "x-reversed"
+                    }
+                  },
+                  "displayName": "Feature",
+                  "axis": {
+                    "hideTitle": true
+                  }
+                },
+                "color": {
+                  "fieldName": "reference_source",
+                  "scale": {
+                    "type": "categorical",
+                    "mappings": [
+                      {
+                        "value": "measured",
+                        "color": "#1F6FB2"
+                      },
+                      {
+                        "value": "human",
+                        "color": "#B5548C"
+                      },
+                      {
+                        "value": "dataset",
+                        "color": "#F2A541"
+                      }
+                    ]
+                  },
+                  "displayName": "Reference source"
+                },
+                "label": {
+                  "show": true
+                }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Per-feature metric by reference source",
+                "showDescription": true,
+                "description": "Metric from the filter above: accuracy (categories) or within tolerance (numbers). ≈ = approximate"
+              },
+              "mark": {
+                "layout": "group"
+              }
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 8,
+            "width": 6,
+            "height": 9
+          }
+        },
+        {
+          "widget": {
+            "name": "p2_coverage",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "ds_eval_coverage",
+                  "fields": [
+                    {
+                      "name": "feature_display",
+                      "expression": "`feature_display`"
+                    },
+                    {
+                      "name": "reference_coverage",
+                      "expression": "`reference_coverage`"
+                    },
+                    {
+                      "name": "count(creative_id)",
+                      "expression": "COUNT(`creative_id`)"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "version": 3,
+              "widgetType": "bar",
+              "encodings": {
+                "x": {
+                  "fieldName": "count(creative_id)",
+                  "scale": {
+                    "type": "quantitative"
+                  },
+                  "displayName": "Applicable creatives"
+                },
+                "y": {
+                  "fieldName": "feature_display",
+                  "scale": {
+                    "type": "categorical"
+                  },
+                  "displayName": "Feature",
+                  "axis": {
+                    "hideTitle": true
+                  }
+                },
+                "color": {
+                  "fieldName": "reference_coverage",
+                  "scale": {
+                    "type": "categorical",
+                    "mappings": [
+                      {
+                        "value": "Measured",
+                        "color": "#1F6FB2"
+                      },
+                      {
+                        "value": "Human",
+                        "color": "#B5548C"
+                      },
+                      {
+                        "value": "Dataset",
+                        "color": "#F2A541"
+                      },
+                      {
+                        "value": "Not yet evaluated",
+                        "color": "#D5DBE3"
+                      }
+                    ]
+                  },
+                  "displayName": "Reference"
+                }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Reference coverage per feature",
+                "showDescription": true,
+                "description": "Share of applicable creatives with a measured / human / dataset label"
+              },
+              "mark": {
+                "layout": "stack-100"
+              }
+            }
+          },
+          "position": {
+            "x": 6,
+            "y": 8,
+            "width": 6,
+            "height": 9
+          }
+        },
+        {
+          "widget": {
+            "name": "p2_sources",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "ds_eval_sources",
+                  "fields": [
+                    {
+                      "name": "reference_coverage",
+                      "expression": "`reference_coverage`"
+                    },
+                    {
+                      "name": "countdistinct(feature_name)",
+                      "expression": "COUNT(DISTINCT `feature_name`)"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "version": 3,
+              "widgetType": "bar",
+              "encodings": {
+                "x": {
+                  "fieldName": "reference_coverage",
+                  "scale": {
+                    "type": "categorical",
+                    "sort": {
+                      "by": "custom-order",
+                      "orderedValues": [
+                        "Measured",
+                        "Human",
+                        "Dataset",
+                        "Not yet evaluated"
+                      ]
+                    }
+                  },
+                  "displayName": "Reference",
+                  "axis": {
+                    "hideTitle": true
+                  }
+                },
+                "y": {
+                  "fieldName": "countdistinct(feature_name)",
+                  "scale": {
+                    "type": "quantitative"
+                  },
+                  "displayName": "Features"
+                },
+                "color": {
+                  "fieldName": "reference_coverage",
+                  "scale": {
+                    "type": "categorical",
+                    "mappings": [
+                      {
+                        "value": "Measured",
+                        "color": "#1F6FB2"
+                      },
+                      {
+                        "value": "Human",
+                        "color": "#B5548C"
+                      },
+                      {
+                        "value": "Dataset",
+                        "color": "#F2A541"
+                      },
+                      {
+                        "value": "Not yet evaluated",
+                        "color": "#D5DBE3"
+                      }
+                    ]
+                  },
+                  "displayName": "Reference"
+                },
+                "label": {
+                  "show": true
+                }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Features by reference source",
+                "showDescription": true,
+                "description": "Of the 18 taxonomy features"
+              }
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 17,
+            "width": 4,
+            "height": 6
+          }
+        },
+        {
+          "widget": {
+            "name": "p2_numeric",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "ds_eval_numeric",
+                  "fields": [
+                    {
+                      "name": "feature_label",
+                      "expression": "`feature_label`"
+                    },
+                    {
+                      "name": "media_type",
+                      "expression": "`media_type`"
+                    },
+                    {
+                      "name": "reference_source",
+                      "expression": "`reference_source`"
+                    },
+                    {
+                      "name": "unit",
+                      "expression": "`unit`"
+                    },
+                    {
+                      "name": "mae",
+                      "expression": "`mae`"
+                    },
+                    {
+                      "name": "within_tolerance",
+                      "expression": "`within_tolerance`"
+                    },
+                    {
+                      "name": "tempo_within_10_bpm",
+                      "expression": "`tempo_within_10_bpm`"
+                    },
+                    {
+                      "name": "applicability_agreement",
+                      "expression": "`applicability_agreement`"
+                    },
+                    {
+                      "name": "n_scored",
+                      "expression": "`n_scored`"
+                    }
+                  ],
+                  "disaggregated": true
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "table",
+              "encodings": {
+                "columns": [
+                  {
+                    "fieldName": "feature_label",
+                    "displayName": "Feature"
+                  },
+                  {
+                    "fieldName": "media_type",
+                    "displayName": "Media"
+                  },
+                  {
+                    "fieldName": "reference_source",
+                    "displayName": "Reference"
+                  },
+                  {
+                    "fieldName": "unit",
+                    "displayName": "Unit"
+                  },
+                  {
+                    "fieldName": "mae",
+                    "displayName": "MAE",
+                    "format": {
+                      "type": "number",
+                      "decimalPlaces": {
+                        "type": "max",
+                        "places": 2
+                      }
+                    }
+                  },
+                  {
+                    "fieldName": "within_tolerance",
+                    "displayName": "Within tolerance",
+                    "format": {
+                      "type": "number-percent",
+                      "decimalPlaces": {
+                        "type": "max",
+                        "places": 1
+                      }
+                    }
+                  },
+                  {
+                    "fieldName": "tempo_within_10_bpm",
+                    "displayName": "Tempo within ±10 BPM",
+                    "format": {
+                      "type": "number-percent",
+                      "decimalPlaces": {
+                        "type": "max",
+                        "places": 1
+                      }
+                    }
+                  },
+                  {
+                    "fieldName": "applicability_agreement",
+                    "displayName": "Applicability agreement",
+                    "format": {
+                      "type": "number-percent",
+                      "decimalPlaces": {
+                        "type": "max",
+                        "places": 1
+                      }
+                    }
+                  },
+                  {
+                    "fieldName": "n_scored",
+                    "displayName": "Scored"
+                  }
+                ]
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Numeric features: mean absolute error",
+                "showDescription": true,
+                "description": "MAE in the feature's own unit (seconds per shot, words per minute, energy 0-1, % of runtime)"
+              },
+              "itemsPerPage": 25,
+              "condensed": true,
+              "withRowNumber": false
+            }
+          },
+          "position": {
+            "x": 4,
+            "y": 17,
+            "width": 8,
+            "height": 6
+          }
+        },
+        {
+          "widget": {
+            "name": "p2_sec_runs",
+            "multilineTextboxSpec": {
+              "lines": [
+                "### Model runs: Unity Gateway extraction, latest attempt per creative\n"
+              ]
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 23,
+            "width": 12,
+            "height": 1
+          }
+        },
+        {
+          "widget": {
+            "name": "p2_kpi_ok",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "ds_runs",
+                  "fields": [
+                    {
+                      "name": "sum(is_ok)",
+                      "expression": "SUM(`is_ok`)"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "counter",
+              "encodings": {
+                "value": {
+                  "fieldName": "sum(is_ok)",
+                  "displayName": "Runs OK"
+                }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Runs OK",
+                "showDescription": true,
+                "description": "18 feature rows written per creative"
+              }
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 24,
+            "width": 3,
+            "height": 3
+          }
+        },
+        {
+          "widget": {
+            "name": "p2_kpi_failed",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "ds_runs",
+                  "fields": [
+                    {
+                      "name": "sum(is_failed)",
+                      "expression": "SUM(`is_failed`)"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "counter",
+              "encodings": {
+                "value": {
+                  "fieldName": "sum(is_failed)",
+                  "displayName": "Runs failed"
+                }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Runs failed",
+                "showDescription": true,
+                "description": "No feature rows are written for a failed creative"
+              }
+            }
+          },
+          "position": {
+            "x": 3,
+            "y": 24,
+            "width": 3,
+            "height": 3
+          }
+        },
+        {
+          "widget": {
+            "name": "p2_kpi_p50",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "ds_runs",
+                  "fields": [
+                    {
+                      "name": "measure(Median latency (s))",
+                      "expression": "MEASURE(`Median latency (s)`)"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "counter",
+              "encodings": {
+                "value": {
+                  "fieldName": "measure(Median latency (s))",
+                  "displayName": "Median latency",
+                  "format": {
+                    "type": "number-plain",
+                    "decimalPlaces": {
+                      "type": "max",
+                      "places": 1
+                    }
+                  },
+                  "formatTemplate": "{{ @formatted }} s"
+                }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Median latency",
+                "showDescription": true,
+                "description": "Per creative, incl. retries"
+              }
+            }
+          },
+          "position": {
+            "x": 6,
+            "y": 24,
+            "width": 3,
+            "height": 3
+          }
+        },
+        {
+          "widget": {
+            "name": "p2_kpi_p95",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "ds_runs",
+                  "fields": [
+                    {
+                      "name": "measure(p95 latency (s))",
+                      "expression": "MEASURE(`p95 latency (s)`)"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "counter",
+              "encodings": {
+                "value": {
+                  "fieldName": "measure(p95 latency (s))",
+                  "displayName": "p95 latency",
+                  "format": {
+                    "type": "number-plain",
+                    "decimalPlaces": {
+                      "type": "max",
+                      "places": 1
+                    }
+                  },
+                  "formatTemplate": "{{ @formatted }} s"
+                }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "p95 latency"
+              }
+            }
+          },
+          "position": {
+            "x": 9,
+            "y": 24,
+            "width": 3,
+            "height": 3
+          }
+        },
+        {
+          "widget": {
+            "name": "p2_latency",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "ds_runs",
+                  "fields": [
+                    {
+                      "name": "bin(latency_s, binWidth=5)",
+                      "expression": "BIN_FLOOR(`latency_s`, 5)"
+                    },
+                    {
+                      "name": "media_type",
+                      "expression": "`media_type`"
+                    },
+                    {
+                      "name": "count(*)",
+                      "expression": "COUNT(`*`)"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "version": 3,
+              "widgetType": "histogram",
+              "encodings": {
+                "x": {
+                  "fieldName": "bin(latency_s, binWidth=5)",
+                  "scale": {
+                    "type": "quantitative"
+                  },
+                  "displayName": "Latency (s)"
+                },
+                "y": {
+                  "fieldName": "count(*)",
+                  "scale": {
+                    "type": "quantitative"
+                  },
+                  "displayName": "Creatives"
+                },
+                "color": {
+                  "fieldName": "media_type",
+                  "scale": {
+                    "type": "categorical",
+                    "mappings": [
+                      {
+                        "value": "video",
+                        "color": "#1F6FB2"
+                      },
+                      {
+                        "value": "image",
+                        "color": "#F2A541"
+                      }
+                    ]
+                  },
+                  "displayName": "Media type"
+                }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Extraction latency",
+                "showDescription": true,
+                "description": "5-second bins"
+              }
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 27,
+            "width": 5,
+            "height": 7
+          }
+        },
+        {
+          "widget": {
+            "name": "p2_runs",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "ds_runs",
+                  "fields": [
+                    {
+                      "name": "creative_id",
+                      "expression": "`creative_id`"
+                    },
+                    {
+                      "name": "media_type",
+                      "expression": "`media_type`"
+                    },
+                    {
+                      "name": "status",
+                      "expression": "`status`"
+                    },
+                    {
+                      "name": "latency_s",
+                      "expression": "`latency_s`"
+                    },
+                    {
+                      "name": "attempts",
+                      "expression": "`attempts`"
+                    },
+                    {
+                      "name": "video_mode",
+                      "expression": "`video_mode`"
+                    },
+                    {
+                      "name": "started_at",
+                      "expression": "`started_at`"
+                    },
+                    {
+                      "name": "error",
+                      "expression": "`error`"
+                    },
+                    {
+                      "name": "model",
+                      "expression": "`model`"
+                    }
+                  ],
+                  "disaggregated": true
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "table",
+              "encodings": {
+                "columns": [
+                  {
+                    "fieldName": "creative_id",
+                    "displayName": "Creative"
+                  },
+                  {
+                    "fieldName": "media_type",
+                    "displayName": "Media"
+                  },
+                  {
+                    "fieldName": "status",
+                    "displayName": "Status"
+                  },
+                  {
+                    "fieldName": "latency_s",
+                    "displayName": "Latency (s)",
+                    "format": {
+                      "type": "number",
+                      "decimalPlaces": {
+                        "type": "max",
+                        "places": 1
+                      }
+                    }
+                  },
+                  {
+                    "fieldName": "attempts",
+                    "displayName": "Attempts"
+                  },
+                  {
+                    "fieldName": "video_mode",
+                    "displayName": "Video mode"
+                  },
+                  {
+                    "fieldName": "started_at",
+                    "displayName": "Started"
+                  },
+                  {
+                    "fieldName": "error",
+                    "displayName": "Error"
+                  },
+                  {
+                    "fieldName": "model",
+                    "displayName": "Model"
+                  }
+                ]
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Extraction runs (failures first)"
+              },
+              "itemsPerPage": 25,
+              "condensed": true,
+              "withRowNumber": false
+            }
+          },
+          "position": {
+            "x": 5,
+            "y": 27,
+            "width": 7,
+            "height": 7
+          }
+        }
+      ]
+    },
+    {
+      "name": "audience_insights",
+      "displayName": "Audience × Creative (SIMULATED)",
+      "pageType": "PAGE_TYPE_CANVAS",
+      "layoutVersion": "GRID_V1",
+      "layout": [
+        {
+          "widget": {
+            "name": "p3_header",
+            "multilineTextboxSpec": {
+              "lines": [
+                "## Audience × Creative insights: SIMULATED performance\n",
+                "**The creatives and their fingerprints are real; campaign delivery, audiences and spend are SIMULATED** from documented planted effects (`synthetic_truth_effects`). Lifts are KPI ratios vs the channel × placement baseline (1.25 = +25%; for CPA lower is better); they are associations in simulated data, not causal real-world findings. CTR = clicks / impressions · VCR = completes / starts · CVR = conversions / clicks · CPA = spend / conversions · ROAS = revenue / spend · CTV is excluded from click KPIs.\n"
+              ]
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 0,
+            "width": 12,
+            "height": 3
+          }
+        },
+        {
+          "widget": {
+            "name": "p3_filter_kpi",
+            "queries": [
+              {
+                "name": "p3_filter_kpi__ds_lift_top",
+                "query": {
+                  "datasetName": "ds_lift_top",
+                  "fields": [
+                    {
+                      "name": "kpi_label",
+                      "expression": "`kpi_label`"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              },
+              {
+                "name": "p3_filter_kpi__ds_lift",
+                "query": {
+                  "datasetName": "ds_lift",
+                  "fields": [
+                    {
+                      "name": "kpi_label",
+                      "expression": "`kpi_label`"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              },
+              {
+                "name": "p3_filter_kpi__ds_affinity",
+                "query": {
+                  "datasetName": "ds_affinity",
+                  "fields": [
+                    {
+                      "name": "kpi_label",
+                      "expression": "`kpi_label`"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              },
+              {
+                "name": "p3_filter_kpi__ds_recos",
+                "query": {
+                  "datasetName": "ds_recos",
+                  "fields": [
+                    {
+                      "name": "kpi_label",
+                      "expression": "`kpi_label`"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              },
+              {
+                "name": "p3_filter_kpi__ds_agreement",
+                "query": {
+                  "datasetName": "ds_agreement",
+                  "fields": [
+                    {
+                      "name": "kpi_label",
+                      "expression": "`kpi_label`"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "filter-single-select",
+              "encodings": {
+                "fields": [
+                  {
+                    "fieldName": "kpi_label",
+                    "displayName": "KPI",
+                    "queryName": "p3_filter_kpi__ds_lift_top"
+                  },
+                  {
+                    "fieldName": "kpi_label",
+                    "displayName": "KPI",
+                    "queryName": "p3_filter_kpi__ds_lift"
+                  },
+                  {
+                    "fieldName": "kpi_label",
+                    "displayName": "KPI",
+                    "queryName": "p3_filter_kpi__ds_affinity"
+                  },
+                  {
+                    "fieldName": "kpi_label",
+                    "displayName": "KPI",
+                    "queryName": "p3_filter_kpi__ds_recos"
+                  },
+                  {
+                    "fieldName": "kpi_label",
+                    "displayName": "KPI",
+                    "queryName": "p3_filter_kpi__ds_agreement"
+                  }
+                ]
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "KPI"
+              },
+              "selection": {
+                "defaultSelection": {
+                  "values": {
+                    "dataType": "STRING",
+                    "values": [
+                      {
+                        "value": "CTR"
+                      }
+                    ]
+                  }
+                }
+              }
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 3,
+            "width": 3,
+            "height": 2
+          }
+        },
+        {
+          "widget": {
+            "name": "p3_filter_segment",
+            "queries": [
+              {
+                "name": "p3_filter_segment__ds_affinity",
+                "query": {
+                  "datasetName": "ds_affinity",
+                  "fields": [
+                    {
+                      "name": "segment_name",
+                      "expression": "`segment_name`"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              },
+              {
+                "name": "p3_filter_segment__ds_recos",
+                "query": {
+                  "datasetName": "ds_recos",
+                  "fields": [
+                    {
+                      "name": "segment_name",
+                      "expression": "`segment_name`"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "filter-multi-select",
+              "encodings": {
+                "fields": [
+                  {
+                    "fieldName": "segment_name",
+                    "displayName": "Audience segment",
+                    "queryName": "p3_filter_segment__ds_affinity"
+                  },
+                  {
+                    "fieldName": "segment_name",
+                    "displayName": "Audience segment",
+                    "queryName": "p3_filter_segment__ds_recos"
+                  }
+                ]
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Audience segment"
+              }
+            }
+          },
+          "position": {
+            "x": 3,
+            "y": 3,
+            "width": 3,
+            "height": 2
+          }
+        },
+        {
+          "widget": {
+            "name": "p3_filter_source",
+            "queries": [
+              {
+                "name": "p3_filter_source__ds_lift_top",
+                "query": {
+                  "datasetName": "ds_lift_top",
+                  "fields": [
+                    {
+                      "name": "fingerprint_source",
+                      "expression": "`fingerprint_source`"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              },
+              {
+                "name": "p3_filter_source__ds_lift",
+                "query": {
+                  "datasetName": "ds_lift",
+                  "fields": [
+                    {
+                      "name": "fingerprint_source",
+                      "expression": "`fingerprint_source`"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              },
+              {
+                "name": "p3_filter_source__ds_affinity",
+                "query": {
+                  "datasetName": "ds_affinity",
+                  "fields": [
+                    {
+                      "name": "fingerprint_source",
+                      "expression": "`fingerprint_source`"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "filter-single-select",
+              "encodings": {
+                "fields": [
+                  {
+                    "fieldName": "fingerprint_source",
+                    "displayName": "Fingerprint source",
+                    "queryName": "p3_filter_source__ds_lift_top"
+                  },
+                  {
+                    "fieldName": "fingerprint_source",
+                    "displayName": "Fingerprint source",
+                    "queryName": "p3_filter_source__ds_lift"
+                  },
+                  {
+                    "fieldName": "fingerprint_source",
+                    "displayName": "Fingerprint source",
+                    "queryName": "p3_filter_source__ds_affinity"
+                  }
+                ]
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Fingerprint source"
+              },
+              "selection": {
+                "defaultSelection": {
+                  "values": {
+                    "dataType": "STRING",
+                    "values": [
+                      {
+                        "value": "model"
+                      }
+                    ]
+                  }
+                }
+              }
+            }
+          },
+          "position": {
+            "x": 6,
+            "y": 3,
+            "width": 3,
+            "height": 2
+          }
+        },
+        {
+          "widget": {
+            "name": "p3_filter_creative",
+            "queries": [
+              {
+                "name": "p3_filter_creative__ds_recos",
+                "query": {
+                  "datasetName": "ds_recos",
+                  "fields": [
+                    {
+                      "name": "creative_id",
+                      "expression": "`creative_id`"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "filter-multi-select",
+              "encodings": {
+                "fields": [
+                  {
+                    "fieldName": "creative_id",
+                    "displayName": "Creative (recommendations)",
+                    "queryName": "p3_filter_creative__ds_recos"
+                  }
+                ]
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Creative (recommendations)"
+              }
+            }
+          },
+          "position": {
+            "x": 9,
+            "y": 3,
+            "width": 3,
+            "height": 2
+          }
+        },
+        {
+          "widget": {
+            "name": "p3_sec_story",
+            "multilineTextboxSpec": {
+              "lines": [
+                "### Spend story (SIMULATED): what weak creative patterns cost\n",
+                "Weak patterns: no clear opening hook, brand appears late (5 s+), no call to action, cluttered layout. Flagged creatives are compared like for like with clean creatives in the same channel × placement × product category.\n"
+              ]
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 5,
+            "width": 12,
+            "height": 2
+          }
+        },
+        {
+          "widget": {
+            "name": "p3_kpi_weak_spend",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "ds_story",
+                  "fields": [
+                    {
+                      "name": "red_flag_spend",
+                      "expression": "`red_flag_spend`"
+                    }
+                  ],
+                  "disaggregated": true
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "counter",
+              "encodings": {
+                "value": {
+                  "fieldName": "red_flag_spend",
+                  "displayName": "Spend on weak patterns",
+                  "format": {
+                    "type": "number-currency",
+                    "currencyCode": "USD",
+                    "abbreviation": "compact",
+                    "decimalPlaces": {
+                      "type": "max",
+                      "places": 2
+                    }
+                  }
+                }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Spend on weak patterns",
+                "showDescription": true,
+                "description": "SIMULATED spend"
+              }
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 7,
+            "width": 3,
+            "height": 3
+          }
+        },
+        {
+          "widget": {
+            "name": "p3_kpi_weak_share",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "ds_story",
+                  "fields": [
+                    {
+                      "name": "red_flag_spend_share",
+                      "expression": "`red_flag_spend_share`"
+                    }
+                  ],
+                  "disaggregated": true
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "counter",
+              "encodings": {
+                "value": {
+                  "fieldName": "red_flag_spend_share",
+                  "displayName": "Share of total spend",
+                  "format": {
+                    "type": "number-percent",
+                    "decimalPlaces": {
+                      "type": "max",
+                      "places": 1
+                    }
+                  }
+                }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Share of total spend",
+                "showDescription": true,
+                "description": "SIMULATED"
+              }
+            }
+          },
+          "position": {
+            "x": 3,
+            "y": 7,
+            "width": 3,
+            "height": 3
+          }
+        },
+        {
+          "widget": {
+            "name": "p3_kpi_cpa_ratio",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "ds_story",
+                  "fields": [
+                    {
+                      "name": "cpa_ratio",
+                      "expression": "`cpa_ratio`"
+                    }
+                  ],
+                  "disaggregated": true
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "counter",
+              "encodings": {
+                "value": {
+                  "fieldName": "cpa_ratio",
+                  "displayName": "CPA: weak vs clean creatives",
+                  "format": {
+                    "type": "number-plain",
+                    "decimalPlaces": {
+                      "type": "exact",
+                      "places": 2
+                    }
+                  },
+                  "formatTemplate": "{{ @formatted }}×"
+                }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "CPA: weak vs clean creatives",
+                "showDescription": true,
+                "description": "Like for like, click channels (SIMULATED)"
+              }
+            }
+          },
+          "position": {
+            "x": 6,
+            "y": 7,
+            "width": 3,
+            "height": 3
+          }
+        },
+        {
+          "widget": {
+            "name": "p3_kpi_excess",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "ds_story",
+                  "fields": [
+                    {
+                      "name": "excess_cost",
+                      "expression": "`excess_cost`"
+                    }
+                  ],
+                  "disaggregated": true
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "counter",
+              "encodings": {
+                "value": {
+                  "fieldName": "excess_cost",
+                  "displayName": "Excess cost",
+                  "format": {
+                    "type": "number-currency",
+                    "currencyCode": "USD",
+                    "abbreviation": "compact",
+                    "decimalPlaces": {
+                      "type": "max",
+                      "places": 2
+                    }
+                  }
+                }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Excess cost",
+                "showDescription": true,
+                "description": "Spend above the clean-creative unit cost (SIMULATED)"
+              }
+            }
+          },
+          "position": {
+            "x": 9,
+            "y": 7,
+            "width": 3,
+            "height": 3
+          }
+        },
+        {
+          "widget": {
+            "name": "p3_patterns",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "ds_story_patterns",
+                  "fields": [
+                    {
+                      "name": "label",
+                      "expression": "`label`"
+                    },
+                    {
+                      "name": "pattern",
+                      "expression": "`pattern`"
+                    },
+                    {
+                      "name": "creatives",
+                      "expression": "`creatives`"
+                    },
+                    {
+                      "name": "spend",
+                      "expression": "`spend`"
+                    },
+                    {
+                      "name": "spend_share",
+                      "expression": "`spend_share`"
+                    },
+                    {
+                      "name": "cpa_ratio_vs_clean",
+                      "expression": "`cpa_ratio_vs_clean`"
+                    },
+                    {
+                      "name": "excess_cost",
+                      "expression": "`excess_cost`"
+                    }
+                  ],
+                  "disaggregated": true
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "table",
+              "encodings": {
+                "columns": [
+                  {
+                    "fieldName": "label",
+                    "displayName": "Weak pattern"
+                  },
+                  {
+                    "fieldName": "pattern",
+                    "displayName": "Feature level"
+                  },
+                  {
+                    "fieldName": "creatives",
+                    "displayName": "Creatives"
+                  },
+                  {
+                    "fieldName": "spend",
+                    "displayName": "Spend",
+                    "format": {
+                      "type": "number-currency",
+                      "currencyCode": "USD",
+                      "abbreviation": "compact",
+                      "decimalPlaces": {
+                        "type": "max",
+                        "places": 2
+                      }
+                    }
+                  },
+                  {
+                    "fieldName": "spend_share",
+                    "displayName": "Share of spend",
+                    "format": {
+                      "type": "number-percent",
+                      "decimalPlaces": {
+                        "type": "max",
+                        "places": 1
+                      }
+                    }
+                  },
+                  {
+                    "fieldName": "cpa_ratio_vs_clean",
+                    "displayName": "CPA vs clean (×)",
+                    "format": {
+                      "type": "number",
+                      "decimalPlaces": {
+                        "type": "max",
+                        "places": 2
+                      }
+                    }
+                  },
+                  {
+                    "fieldName": "excess_cost",
+                    "displayName": "Excess cost",
+                    "format": {
+                      "type": "number-currency",
+                      "currencyCode": "USD",
+                      "abbreviation": "compact",
+                      "decimalPlaces": {
+                        "type": "max",
+                        "places": 2
+                      }
+                    }
+                  }
+                ]
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Per weak pattern (SIMULATED)",
+                "showDescription": true,
+                "description": "Patterns overlap (a creative can carry several), so shares do not add up"
+              },
+              "itemsPerPage": 25,
+              "condensed": true,
+              "withRowNumber": false
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 10,
+            "width": 7,
+            "height": 6
+          }
+        },
+        {
+          "widget": {
+            "name": "p3_excess_by_pattern",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "ds_story_patterns",
+                  "fields": [
+                    {
+                      "name": "label",
+                      "expression": "`label`"
+                    },
+                    {
+                      "name": "sum(excess_cost)",
+                      "expression": "SUM(`excess_cost`)"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "version": 3,
+              "widgetType": "bar",
+              "encodings": {
+                "x": {
+                  "fieldName": "sum(excess_cost)",
+                  "scale": {
+                    "type": "quantitative"
+                  },
+                  "displayName": "Excess cost",
+                  "format": {
+                    "type": "number-currency",
+                    "currencyCode": "USD",
+                    "abbreviation": "compact",
+                    "decimalPlaces": {
+                      "type": "max",
+                      "places": 2
+                    }
+                  }
+                },
+                "y": {
+                  "fieldName": "label",
+                  "scale": {
+                    "type": "categorical",
+                    "sort": {
+                      "by": "x-reversed"
+                    }
+                  },
+                  "displayName": "Weak pattern",
+                  "axis": {
+                    "hideTitle": true
+                  }
+                },
+                "label": {
+                  "show": true
+                }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Excess cost by weak pattern (SIMULATED)"
+              },
+              "mark": {
+                "colors": [
+                  "#E76F51"
+                ]
+              }
+            }
+          },
+          "position": {
+            "x": 7,
+            "y": 10,
+            "width": 5,
+            "height": 6
+          }
+        },
+        {
+          "widget": {
+            "name": "p3_sec_lift",
+            "multilineTextboxSpec": {
+              "lines": [
+                "### What works: feature lifts per KPI (SIMULATED)\n",
+                "Lift = KPI of creatives with a feature level vs the channel × placement baseline, volume weighted. **Fingerprint source** switches between the model's fingerprint (default) and the simulation reference.\n"
+              ]
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 16,
+            "width": 12,
+            "height": 2
+          }
+        },
+        {
+          "widget": {
+            "name": "p3_top_lifts",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "ds_lift_top",
+                  "fields": [
+                    {
+                      "name": "level",
+                      "expression": "`level`"
+                    },
+                    {
+                      "name": "effect",
+                      "expression": "`effect`"
+                    },
+                    {
+                      "name": "avg(lift_pct)",
+                      "expression": "AVG(`lift_pct`)"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "version": 3,
+              "widgetType": "bar",
+              "encodings": {
+                "x": {
+                  "fieldName": "avg(lift_pct)",
+                  "scale": {
+                    "type": "quantitative"
+                  },
+                  "displayName": "Lift vs baseline",
+                  "format": {
+                    "type": "number-percent",
+                    "decimalPlaces": {
+                      "type": "max",
+                      "places": 1
+                    }
+                  }
+                },
+                "y": {
+                  "fieldName": "level",
+                  "scale": {
+                    "type": "categorical",
+                    "sort": {
+                      "by": "x-reversed"
+                    }
+                  },
+                  "displayName": "Feature level",
+                  "axis": {
+                    "hideTitle": true
+                  }
+                },
+                "color": {
+                  "fieldName": "effect",
+                  "scale": {
+                    "type": "categorical",
+                    "mappings": [
+                      {
+                        "value": "helps",
+                        "color": "#2A9D8F"
+                      },
+                      {
+                        "value": "hurts",
+                        "color": "#E76F51"
+                      }
+                    ]
+                  },
+                  "displayName": "Effect"
+                },
+                "label": {
+                  "show": true
+                }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Top 12 feature lifts for the selected KPI (SIMULATED)",
+                "showDescription": true,
+                "description": "Largest |lift| first. For CPA a negative lift helps (lower cost)"
+              }
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 18,
+            "width": 7,
+            "height": 8
+          }
+        },
+        {
+          "widget": {
+            "name": "p3_lift_table",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "ds_lift",
+                  "fields": [
+                    {
+                      "name": "level",
+                      "expression": "`level`"
+                    },
+                    {
+                      "name": "effect",
+                      "expression": "`effect`"
+                    },
+                    {
+                      "name": "lift_pct",
+                      "expression": "`lift_pct`"
+                    },
+                    {
+                      "name": "z_score",
+                      "expression": "`z_score`"
+                    },
+                    {
+                      "name": "evidence",
+                      "expression": "`evidence`"
+                    },
+                    {
+                      "name": "n_creatives",
+                      "expression": "`n_creatives`"
+                    },
+                    {
+                      "name": "spend",
+                      "expression": "`spend`"
+                    },
+                    {
+                      "name": "planted_multiplier",
+                      "expression": "`planted_multiplier`"
+                    }
+                  ],
+                  "disaggregated": true
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "table",
+              "encodings": {
+                "columns": [
+                  {
+                    "fieldName": "level",
+                    "displayName": "Feature level"
+                  },
+                  {
+                    "fieldName": "effect",
+                    "displayName": "Effect"
+                  },
+                  {
+                    "fieldName": "lift_pct",
+                    "displayName": "Lift",
+                    "format": {
+                      "type": "number-percent",
+                      "decimalPlaces": {
+                        "type": "max",
+                        "places": 1
+                      }
+                    }
+                  },
+                  {
+                    "fieldName": "z_score",
+                    "displayName": "z",
+                    "format": {
+                      "type": "number",
+                      "decimalPlaces": {
+                        "type": "max",
+                        "places": 1
+                      }
+                    }
+                  },
+                  {
+                    "fieldName": "evidence",
+                    "displayName": "Evidence"
+                  },
+                  {
+                    "fieldName": "n_creatives",
+                    "displayName": "Creatives"
+                  },
+                  {
+                    "fieldName": "spend",
+                    "displayName": "Spend",
+                    "format": {
+                      "type": "number-currency",
+                      "currencyCode": "USD",
+                      "abbreviation": "compact",
+                      "decimalPlaces": {
+                        "type": "max",
+                        "places": 2
+                      }
+                    }
+                  },
+                  {
+                    "fieldName": "planted_multiplier",
+                    "displayName": "Planted ×",
+                    "format": {
+                      "type": "number",
+                      "decimalPlaces": {
+                        "type": "max",
+                        "places": 2
+                      }
+                    }
+                  }
+                ]
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "All levels (SIMULATED)",
+                "showDescription": true,
+                "description": "Planted × = broad effect built into the simulation (shown for transparency)"
+              },
+              "itemsPerPage": 25,
+              "condensed": true,
+              "withRowNumber": false
+            }
+          },
+          "position": {
+            "x": 7,
+            "y": 18,
+            "width": 5,
+            "height": 8
+          }
+        },
+        {
+          "widget": {
+            "name": "p3_sec_affinity",
+            "multilineTextboxSpec": {
+              "lines": [
+                "### For whom: audience × feature affinity (SIMULATED)\n",
+                "Performance index of each feature level within each segment vs that segment's own channel × placement baseline (> 1 = better; CPA is inverted so > 1 always means better). The 14 levels with the strongest evidence for the KPI are shown.\n"
+              ]
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 26,
+            "width": 12,
+            "height": 2
+          }
+        },
+        {
+          "widget": {
+            "name": "p3_heatmap",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "ds_affinity",
+                  "fields": [
+                    {
+                      "name": "segment_name",
+                      "expression": "`segment_name`"
+                    },
+                    {
+                      "name": "level",
+                      "expression": "`level`"
+                    },
+                    {
+                      "name": "avg(perf_index)",
+                      "expression": "AVG(`perf_index`)"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "version": 3,
+              "widgetType": "heatmap",
+              "encodings": {
+                "x": {
+                  "fieldName": "segment_name",
+                  "scale": {
+                    "type": "categorical"
+                  },
+                  "displayName": "Audience segment",
+                  "axis": {
+                    "hideTitle": true
+                  }
+                },
+                "y": {
+                  "fieldName": "level",
+                  "scale": {
+                    "type": "categorical"
+                  },
+                  "displayName": "Feature level",
+                  "axis": {
+                    "hideTitle": true
+                  }
+                },
+                "color": {
+                  "fieldName": "avg(perf_index)",
+                  "displayName": "Performance index",
+                  "scale": {
+                    "type": "quantitative",
+                    "colorRamp": {
+                      "mode": "custom-sequential",
+                      "colors": {
+                        "start": "#E76F51",
+                        "end": "#2A9D8F"
+                      }
+                    }
+                  },
+                  "format": {
+                    "type": "number",
+                    "decimalPlaces": {
+                      "type": "max",
+                      "places": 2
+                    }
+                  }
+                },
+                "label": {
+                  "show": true
+                }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Audience × feature affinity for the selected KPI (SIMULATED)"
+              }
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 28,
+            "width": 12,
+            "height": 10
+          }
+        },
+        {
+          "widget": {
+            "name": "p3_sec_recos",
+            "multilineTextboxSpec": {
+              "lines": [
+                "### Which segments for which creative (SIMULATED)\n",
+                "Top 3 segments per creative for CTR, CVR and VCR, scored from the creative's fingerprint levels with the affinity model; a new creative only needs its fingerprint. Expected lift = KPI vs the same creative in the other audiences.\n"
+              ]
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 38,
+            "width": 12,
+            "height": 2
+          }
+        },
+        {
+          "widget": {
+            "name": "p3_recos",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "ds_recos",
+                  "fields": [
+                    {
+                      "name": "creative_id",
+                      "expression": "`creative_id`"
+                    },
+                    {
+                      "name": "brand",
+                      "expression": "`brand`"
+                    },
+                    {
+                      "name": "title",
+                      "expression": "`title`"
+                    },
+                    {
+                      "name": "media_type",
+                      "expression": "`media_type`"
+                    },
+                    {
+                      "name": "kpi_label",
+                      "expression": "`kpi_label`"
+                    },
+                    {
+                      "name": "rank",
+                      "expression": "`rank`"
+                    },
+                    {
+                      "name": "segment_name",
+                      "expression": "`segment_name`"
+                    },
+                    {
+                      "name": "expected_lift_pct",
+                      "expression": "`expected_lift_pct`"
+                    },
+                    {
+                      "name": "top_drivers",
+                      "expression": "`top_drivers`"
+                    },
+                    {
+                      "name": "n_levels",
+                      "expression": "`n_levels`"
+                    }
+                  ],
+                  "disaggregated": true
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "table",
+              "encodings": {
+                "columns": [
+                  {
+                    "fieldName": "creative_id",
+                    "displayName": "Creative"
+                  },
+                  {
+                    "fieldName": "brand",
+                    "displayName": "Brand"
+                  },
+                  {
+                    "fieldName": "title",
+                    "displayName": "Title"
+                  },
+                  {
+                    "fieldName": "media_type",
+                    "displayName": "Media"
+                  },
+                  {
+                    "fieldName": "kpi_label",
+                    "displayName": "KPI"
+                  },
+                  {
+                    "fieldName": "rank",
+                    "displayName": "Rank"
+                  },
+                  {
+                    "fieldName": "segment_name",
+                    "displayName": "Recommended segment"
+                  },
+                  {
+                    "fieldName": "expected_lift_pct",
+                    "displayName": "Expected lift",
+                    "format": {
+                      "type": "number-percent",
+                      "decimalPlaces": {
+                        "type": "max",
+                        "places": 1
+                      }
+                    }
+                  },
+                  {
+                    "fieldName": "top_drivers",
+                    "displayName": "Top drivers"
+                  },
+                  {
+                    "fieldName": "n_levels",
+                    "displayName": "Levels used"
+                  }
+                ]
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Recommended audience segments per creative (SIMULATED)"
+              },
+              "itemsPerPage": 30,
+              "condensed": true,
+              "withRowNumber": false
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 40,
+            "width": 12,
+            "height": 8
+          }
+        },
+        {
+          "widget": {
+            "name": "p3_sec_agree",
+            "multilineTextboxSpec": {
+              "lines": [
+                "### Does the model's fingerprint tell the same story as the reference? (SIMULATED)\n",
+                "Each point is a feature level: lift from the simulation reference (x) vs from the model's fingerprint (y), on the same simulated performance. Grey points are features whose reference is the same model run (judgment features until human labels exist): agreement there is expected and is not evidence of accuracy.\n"
+              ]
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 48,
+            "width": 12,
+            "height": 2
+          }
+        },
+        {
+          "widget": {
+            "name": "p3_agreement",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "ds_agreement",
+                  "fields": [
+                    {
+                      "name": "lift_reference",
+                      "expression": "`lift_reference`"
+                    },
+                    {
+                      "name": "lift_model",
+                      "expression": "`lift_model`"
+                    },
+                    {
+                      "name": "reference_basis",
+                      "expression": "`reference_basis`"
+                    },
+                    {
+                      "name": "level",
+                      "expression": "`level`"
+                    }
+                  ],
+                  "disaggregated": true
+                }
+              }
+            ],
+            "spec": {
+              "version": 3,
+              "widgetType": "scatter",
+              "encodings": {
+                "x": {
+                  "fieldName": "lift_reference",
+                  "scale": {
+                    "type": "quantitative"
+                  },
+                  "displayName": "Lift from the simulation reference",
+                  "format": {
+                    "type": "number",
+                    "decimalPlaces": {
+                      "type": "max",
+                      "places": 2
+                    }
+                  }
+                },
+                "y": {
+                  "fieldName": "lift_model",
+                  "scale": {
+                    "type": "quantitative"
+                  },
+                  "displayName": "Lift from the model fingerprint",
+                  "format": {
+                    "type": "number",
+                    "decimalPlaces": {
+                      "type": "max",
+                      "places": 2
+                    }
+                  }
+                },
+                "color": {
+                  "fieldName": "reference_basis",
+                  "scale": {
+                    "type": "categorical",
+                    "mappings": [
+                      {
+                        "value": "Independent reference (measured / human / dataset)",
+                        "color": "#1F6FB2"
+                      },
+                      {
+                        "value": "Reference = same model run (agreement expected)",
+                        "color": "#9AA5B1"
+                      }
+                    ]
+                  },
+                  "displayName": "Reference basis"
+                },
+                "extra": [
+                  {
+                    "fieldName": "level",
+                    "displayName": "Feature level"
+                  }
+                ]
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Model vs reference lift for the selected KPI (SIMULATED)"
+              },
+              "annotations": [
+                {
+                  "type": "horizontal-line",
+                  "encodings": {
+                    "y": {
+                      "dataValue": "1",
+                      "dataType": "DOUBLE"
+                    },
+                    "color": {
+                      "value": "#9AA5B1"
+                    }
+                  }
+                },
+                {
+                  "type": "vertical-line",
+                  "encodings": {
+                    "x": {
+                      "dataValue": "1",
+                      "dataType": "DOUBLE"
+                    },
+                    "color": {
+                      "value": "#9AA5B1"
+                    }
+                  }
+                }
+              ]
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 50,
+            "width": 8,
+            "height": 9
+          }
+        },
+        {
+          "widget": {
+            "name": "p3_kpi_same_dir",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "ds_agreement",
+                  "fields": [
+                    {
+                      "name": "measure(Same-direction share)",
+                      "expression": "MEASURE(`Same-direction share`)"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "counter",
+              "encodings": {
+                "value": {
+                  "fieldName": "measure(Same-direction share)",
+                  "displayName": "Same direction",
+                  "format": {
+                    "type": "number-percent",
+                    "decimalPlaces": {
+                      "type": "max",
+                      "places": 1
+                    }
+                  }
+                }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Same direction",
+                "showDescription": true,
+                "description": "Levels where both lifts agree on helps / hurts"
+              }
+            }
+          },
+          "position": {
+            "x": 8,
+            "y": 50,
+            "width": 4,
+            "height": 3
+          }
+        },
+        {
+          "widget": {
+            "name": "p3_kpi_corr",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "ds_agreement",
+                  "fields": [
+                    {
+                      "name": "measure(Lift correlation)",
+                      "expression": "MEASURE(`Lift correlation`)"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "counter",
+              "encodings": {
+                "value": {
+                  "fieldName": "measure(Lift correlation)",
+                  "displayName": "Lift correlation",
+                  "format": {
+                    "type": "number-plain",
+                    "decimalPlaces": {
+                      "type": "exact",
+                      "places": 2
+                    }
+                  }
+                }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Lift correlation",
+                "showDescription": true,
+                "description": "Pearson r on log lift, model vs reference"
+              }
+            }
+          },
+          "position": {
+            "x": 8,
+            "y": 53,
+            "width": 4,
+            "height": 3
+          }
+        },
+        {
+          "widget": {
+            "name": "p3_kpi_planted",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "ds_agreement",
+                  "fields": [
+                    {
+                      "name": "measure(Planted effects recovered)",
+                      "expression": "MEASURE(`Planted effects recovered`)"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "counter",
+              "encodings": {
+                "value": {
+                  "fieldName": "measure(Planted effects recovered)",
+                  "displayName": "Planted effects recovered",
+                  "format": {
+                    "type": "number-percent",
+                    "decimalPlaces": {
+                      "type": "max",
+                      "places": 1
+                    }
+                  }
+                }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Planted effects recovered",
+                "showDescription": true,
+                "description": "Broad planted effects whose direction the model recovers"
+              }
+            }
+          },
+          "position": {
+            "x": 8,
+            "y": 56,
+            "width": 4,
+            "height": 3
+          }
+        }
+      ]
+    }
+  ],
+  "uiSettings": {
+    "theme": {
+      "canvasBackgroundColor": {
+        "light": "#F6F7F9",
+        "dark": "#1B2128"
+      },
+      "widgetBackgroundColor": {
+        "light": "#FFFFFF",
+        "dark": "#11171C"
+      },
+      "widgetBorderColor": {
+        "light": "#FFFFFF",
+        "dark": "#11171C"
+      },
+      "fontColor": {
+        "light": "#1B2430",
+        "dark": "#E8ECF0"
+      },
+      "selectionColor": {
+        "light": "#2272B4",
+        "dark": "#8ACAFF"
+      },
+      "visualizationColors": [
+        "#1F6FB2",
+        "#F2A541",
+        "#2A9D8F",
+        "#B5548C",
+        "#6C5B9E",
+        "#7FB8D8",
+        "#E9C46A",
+        "#8D99AE"
+      ],
+      "widgetHeaderAlignment": "LEFT"
+    }
+  }
+}

@@ -1,0 +1,107 @@
+{
+ "cards": {
+  "a_analyze": {
+   "icon": "ic-514487312b",
+   "id": "c-4f83928459",
+   "title": "Analyze a creative"
+  },
+  "a_dashboard": {
+   "icon": "ic-e95a7bf1af",
+   "id": "c-d22f0c7a56",
+   "title": "Dashboard: what works"
+  },
+  "a_fit": {
+   "icon": "ic-e364ae91b9",
+   "id": "c-d530b7f4d4",
+   "title": "Audience fit"
+  },
+  "a_genie": {
+   "icon": "ic-b8958aa793",
+   "id": "c-23daaa7d75",
+   "title": "Genie space"
+  },
+  "a_overview": {
+   "icon": "ic-36f1a3c305",
+   "id": "c-a4cb2bf80f",
+   "title": "Overview"
+  },
+  "a_trust": {
+   "icon": "ic-ebca1c9eee",
+   "id": "c-ddc521f52c",
+   "title": "Evaluation and labels"
+  },
+  "q_about": {
+   "icon": "ic-97b0cdf80a",
+   "id": "c-1e492b4ccc",
+   "title": "What is this ad about?"
+  },
+  "q_ask": {
+   "icon": "ic-97b0cdf80a",
+   "id": "c-43c0e6c7c9",
+   "title": "Can I ask in my own words?"
+  },
+  "q_doing": {
+   "icon": "ic-97b0cdf80a",
+   "id": "c-d1c06d59a4",
+   "title": "How are our creatives doing?"
+  },
+  "q_fit": {
+   "icon": "ic-97b0cdf80a",
+   "id": "c-8f971e02cb",
+   "title": "Which audiences fit this creative?"
+  },
+  "q_trust": {
+   "icon": "ic-97b0cdf80a",
+   "id": "c-0480493659",
+   "title": "Can I trust what it says?"
+  },
+  "q_works": {
+   "icon": "ic-97b0cdf80a",
+   "id": "c-5a7b211358",
+   "title": "Which creative choices go with results?"
+  }
+ },
+ "diagram_id": "ci-business-lens",
+ "height": 1340.0,
+ "question": "Which part of the system answers each question a media planner asks?",
+ "routes": [
+  {
+   "cls": "request",
+   "from": "q_doing",
+   "id": "r-3e2999d7aa",
+   "to": "a_overview"
+  },
+  {
+   "cls": "request",
+   "from": "q_about",
+   "id": "r-35d97779cc",
+   "to": "a_analyze"
+  },
+  {
+   "cls": "request",
+   "from": "q_fit",
+   "id": "r-5f71abd691",
+   "to": "a_fit"
+  },
+  {
+   "cls": "request",
+   "from": "q_works",
+   "id": "r-95f2e1a367",
+   "to": "a_dashboard"
+  },
+  {
+   "cls": "request",
+   "from": "q_ask",
+   "id": "r-16448e30a0",
+   "to": "a_genie"
+  },
+  {
+   "cls": "request",
+   "from": "q_trust",
+   "id": "r-aa9761d344",
+   "to": "a_trust"
+  }
+ ],
+ "title": "Business lens: what a planner asks, and what answers it",
+ "width": 1800.0
+}

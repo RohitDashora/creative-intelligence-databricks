@@ -1,0 +1,52 @@
+Creative Intelligence on Databricks
+Copyright (2026) Databricks, Inc.
+
+The code, notebooks, SQL, bundle definitions, documentation and diagrams in this repository are licensed under
+the Databricks License (see LICENSE).
+
+Creatives (the ads the demo analyses)
+-------------------------------------
+No creative file ships with this package. The optional "download sample creatives" job downloads each sample
+creative from its original source, and setup records its licence, attribution, credit and source URL in the
+`creative_manifest` table. Creatives you add yourself are yours, under your own rights. The per-creative list of the
+samples is in assets/manifest.json and assets/ATTRIBUTION.md. Each sample creative keeps its own licence; the
+Databricks License does not apply to it:
+
+* Public Domain works (Prelinger Archives, NASA, CDC, US Navy / DVIDS, Library of Congress, Art Institute of
+  Chicago public-domain images, Wikimedia Commons). No endorsement by those organisations is implied.
+* CC0 1.0 works (Unsplash via Wikimedia Commons, WordPress Photo Directory), which carry no conditions.
+* CC BY 3.0 and CC BY 4.0 works (Blender Foundation open movies, the Contra Labs Ad Creative Design Dataset),
+  credited as their licences require in assets/ATTRIBUTION.md. Keep that attribution with any copy of the files.
+* Mixkit stock videos and music (Mixkit Free License, https://mixkit.co/license/). They are free to use, but the
+  files may not be redistributed or resold as stock, so they are never committed here.
+
+Two Blender Foundation clips from "Tears of Steel" (CR-0027 and CR-0028, CC BY 3.0) are left out of this package.
+CC BY 3.0 itself does not restrict likeness, but Blender's stated guidance for Tears of Steel is that the actors'
+likeness must not be used to make a commercial; the demo treats every creative as an ad, so these two clips are left
+out. Results quoted from the reference run (122 creatives) include them.
+
+Brand, agency and organisation names in the creatives (for example Kellogg's, Chevrolet, CDC, NASA, U.S. Navy) are
+labels on SIMULATED data: they reflect no real campaign, spend or result of theirs, and no endorsement is implied.
+Some fictional brand names in the openly licensed ad datasets may resemble real trademarks. They are used only as
+part of those datasets.
+
+Third-party software
+--------------------
+The Python and JavaScript dependencies are installed from their public registries at build or run time (see
+src/requirements.txt and the %pip lines in src/notebooks). They are not vendored, and each keeps its own licence.
+
+The architecture diagrams (docs/architecture, src/webapp/static/arch) are rendered images. They show official
+Databricks product icons, because this is a Databricks solution, plus Tabler Icons (MIT) for generic concepts and an
+unofficial Databricks community icon set (MIT) for concepts with no official icon. No icon pack or icon source files
+ship with this project, only the rendered diagrams; the MIT licence texts are in docs/architecture/ICON-LICENSES.txt.
+Databricks and the Databricks product names and logos are trademarks of Databricks, Inc. Other names and marks are
+the property of their owners.
+
+The architecture diagrams embed a subset of the DM Sans font (Copyright 2014 The DM Sans Project Authors), renamed
+as the SIL Open Font License 1.1 requires for a modified version. The licence text is in
+docs/architecture/FONT-LICENSE-DM-Sans-OFL.txt.
+
+Simulated data
+--------------
+All campaign performance, spend, budgets, audiences, lifts, scores and recommendations are SIMULATED, generated
+with planted effects to demonstrate the method. They are not real-world or causal results.

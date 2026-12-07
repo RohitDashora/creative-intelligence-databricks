@@ -1,0 +1,227 @@
+{
+ "cards": {
+  "app_user": {
+   "icon": "ic-36f1a3c305",
+   "id": "c-a787772e0c",
+   "title": "Databricks App"
+  },
+  "bundle": {
+   "icon": "ic-dcb0d4b7e1",
+   "id": "c-53e8a1a262",
+   "title": "Asset bundle"
+  },
+  "campaign_sim": {
+   "icon": "ic-e539a9060c",
+   "id": "c-21c2c2e351",
+   "title": "Delivery data"
+  },
+  "creatives": {
+   "icon": "ic-ddb9a208bc",
+   "id": "c-c01980d8ef",
+   "title": "Ad library"
+  },
+  "dashboard": {
+   "icon": "ic-e95a7bf1af",
+   "id": "c-d1ce0b55d5",
+   "title": "AI/BI dashboard"
+  },
+  "delta_tables": {
+   "icon": "ic-e539a9060c",
+   "id": "c-ceeba9ba51",
+   "title": "Delta tables"
+  },
+  "deploy_job": {
+   "icon": "ic-2d9fc07477",
+   "id": "c-693c10f796",
+   "title": "Deployment job"
+  },
+  "docs_tags": {
+   "icon": "ic-2bcc62a41f",
+   "id": "c-c5da1e9f4a",
+   "title": "Lineage and tags"
+  },
+  "evaluate": {
+   "icon": "ic-ebca1c9eee",
+   "id": "c-2e43b3d229",
+   "title": "MLflow evaluation"
+  },
+  "experiments": {
+   "icon": "ic-ebca1c9eee",
+   "id": "c-4dd9d3ce24",
+   "title": "MLflow experiments"
+  },
+  "fit_train": {
+   "icon": "ic-ebca1c9eee",
+   "id": "c-02eef90d30",
+   "title": "Audience-fit training"
+  },
+  "functions": {
+   "icon": "ic-ddb9a208bc",
+   "id": "c-9cfe1a43fb",
+   "title": "UC functions"
+  },
+  "genie": {
+   "icon": "ic-b8958aa793",
+   "id": "c-a5df4a7072",
+   "title": "Genie space"
+  },
+  "grants": {
+   "icon": "ic-fad7e5d03f",
+   "id": "c-a14fe1f6a3",
+   "title": "Identity and grants"
+  },
+  "insights": {
+   "icon": "ic-ec3953d19d",
+   "id": "c-13058deeb0",
+   "title": "Insights"
+  },
+  "labeling": {
+   "icon": "ic-37f32e489b",
+   "id": "c-56cff21eb2",
+   "title": "Labeling session"
+  },
+  "llm": {
+   "icon": "ic-514487312b",
+   "id": "c-f5d020252c",
+   "title": "Unity AI Gateway"
+  },
+  "measure": {
+   "icon": "ic-ec3953d19d",
+   "id": "c-8aa995d104",
+   "title": "Measure"
+  },
+  "metric_views": {
+   "icon": "ic-ddb9a208bc",
+   "id": "c-ab0826c507",
+   "title": "Metric views"
+  },
+  "prompt_job": {
+   "icon": "ic-2d9fc07477",
+   "id": "c-7fd18ac82e",
+   "title": "Prompt iteration"
+  },
+  "registries": {
+   "icon": "ic-ddb9a208bc",
+   "id": "c-b52f4080ae",
+   "title": "Registries"
+  },
+  "serving": {
+   "icon": "ic-e364ae91b9",
+   "id": "c-6102934db0",
+   "title": "Model Serving"
+  },
+  "uc": {
+   "icon": "ic-ddb9a208bc",
+   "id": "c-5a57e27d6a",
+   "title": "Unity Catalog"
+  },
+  "uploads": {
+   "icon": "ic-ddb9a208bc",
+   "id": "c-c48621168a",
+   "title": "App uploads"
+  }
+ },
+ "diagram_id": "ci-platform-architecture",
+ "height": 1745.0,
+ "question": "Which Databricks products does the system run on, lane by lane?",
+ "routes": [
+  {
+   "cls": "data",
+   "from": "creatives",
+   "id": "r-3f015b7e33",
+   "to": "llm"
+  },
+  {
+   "cls": "data",
+   "from": "uploads",
+   "id": "r-7eeac381b9",
+   "to": "measure"
+  },
+  {
+   "cls": "data",
+   "from": "measure",
+   "id": "r-fc58d72964",
+   "to": "evaluate"
+  },
+  {
+   "cls": "data",
+   "from": "labeling",
+   "id": "r-f47d43042f",
+   "to": "evaluate"
+  },
+  {
+   "cls": "data",
+   "from": "labeling",
+   "id": "r-d137df6d45",
+   "to": "prompt_job"
+  },
+  {
+   "cls": "data",
+   "from": "llm",
+   "id": "r-55067d7986",
+   "to": "delta_tables"
+  },
+  {
+   "cls": "data",
+   "from": "campaign_sim",
+   "id": "r-b238c6b665",
+   "to": "delta_tables"
+  },
+  {
+   "cls": "data",
+   "from": "delta_tables",
+   "id": "r-657f2092b7",
+   "to": "metric_views"
+  },
+  {
+   "cls": "data",
+   "from": "delta_tables",
+   "id": "r-d602b90c5b",
+   "to": "insights"
+  },
+  {
+   "cls": "data",
+   "from": "delta_tables",
+   "id": "r-b7d80a28a9",
+   "to": "fit_train"
+  },
+  {
+   "cls": "request",
+   "from": "fit_train",
+   "id": "r-62a9cf3f24",
+   "to": "deploy_job"
+  },
+  {
+   "cls": "data",
+   "from": "metric_views",
+   "id": "r-946dbd9a02",
+   "to": "genie"
+  },
+  {
+   "cls": "request",
+   "from": "deploy_job",
+   "id": "r-c2f46e68b4",
+   "to": "serving"
+  },
+  {
+   "cls": "data",
+   "from": "functions",
+   "id": "r-22dbef1f07",
+   "to": "genie"
+  },
+  {
+   "cls": "call",
+   "from": "app_user",
+   "id": "r-b71b8584a9",
+   "to": "genie"
+  },
+  {
+   "cls": "call",
+   "from": "app_user",
+   "id": "r-dca8854739",
+   "to": "serving"
+  }
+ ],
+ "title": "Platform architecture",
+ "width": 1800.0
+}

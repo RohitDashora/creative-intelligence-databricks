@@ -1,0 +1,83 @@
+resources:
+  jobs:
+    creative_intel_refresh_labels:
+      name: Creative Intelligence - refresh with human labels
+      description: >
+        Run after labelers finish the MLflow labeling session: imports human reference labels, then re-runs
+        evaluation, the simulation reference / campaign data and insights so human labels take effect. Then it
+        starts the prompt-iteration job (iterate_prompts=true): new labels are what a new prompt version is judged on.
+        No loop: the prompt job's refresh starts the pipeline job, which never starts this job or the prompt job.
+      max_concurrent_runs: 1
+      tags:                         # same keys as scripts/tag_and_certify.py (ci_ prefix: generic keys are governed)
+        ci_project: creative-intelligence-demo
+        ci_owner: ${workspace.current_user.userName}
+        ci_environment: demo
+        ci_layer: human_loop
+      parameters:
+        - name: experiment_prefix
+          default: ${var.experiment_prefix}
+        - name: catalog
+          default: ${var.catalog}
+        - name: schema
+          default: ${resources.schemas.creative_intel_schema.name}
+        - name: model
+          default: ${var.model}
+        - name: reference_model
+          default: ${var.model}
+        - name: iterate_prompts       # after the labels are imported, start the prompt-iteration job (propose, evaluate, gate)
+          default: "true"
+      tasks:
+        - task_key: import_human_labels
+          notebook_task:
+            notebook_path: ../src/notebooks/07_import_human_labels.py
+
+        - task_key: evaluate
+          depends_on:
+            - task_key: import_human_labels
+          notebook_task:
+            notebook_path: ../src/notebooks/03_evaluate.py
+
+        - task_key: campaign_data
+          depends_on:
+            - task_key: import_human_labels
+          notebook_task:
+            notebook_path: ../src/notebooks/04_campaign_data.py
+
+        - task_key: insights
+          depends_on:
+            - task_key: campaign_data
+          notebook_task:
+            notebook_path: ../src/notebooks/05_insights.py
+
+        - task_key: creative_catalog      # one row per creative (metadata + layout + fingerprint wide) and the table keys
+          depends_on:
+            - task_key: evaluate
+            - task_key: insights
+          notebook_task:
+            notebook_path: ../src/notebooks/10_creative_catalog.py
+
+        - task_key: document_tables       # table and column comments from creative_intel/table_docs.py (overwrites drop them)
+          depends_on:
+            - task_key: evaluate
+            - task_key: insights
+            - task_key: creative_catalog
+          run_if: ALL_DONE
+          notebook_task:
+            notebook_path: ../src/notebooks/09_document_tables.py
+
+        - task_key: iterate_prompts_enabled
+          depends_on:
+            - task_key: evaluate
+            - task_key: insights
+            - task_key: creative_catalog
+          condition_task:
+            op: EQUAL_TO
+            left: "{{job.parameters.iterate_prompts}}"
+            right: "true"
+
+        - task_key: prompt_iteration    # propose -> evaluate -> gate -> (a person approves) -> promote -> refresh
+          depends_on:
+            - task_key: iterate_prompts_enabled
+              outcome: "true"
+          run_job_task:
+            job_id: ${resources.jobs.creative_intel_prompt_iteration.id}

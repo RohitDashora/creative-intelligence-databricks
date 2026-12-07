@@ -1,0 +1,29 @@
+# teardown: the inverse of the setup job (resources/creative_intel_setup.job.yml), run before `databricks bundle destroy`.
+resources:
+  jobs:
+    creative_intel_teardown:
+      name: Creative Intelligence - teardown
+      description: >
+        The inverse of setup, before `databricks bundle destroy`: deletes the Genie space, the audience-fit serving
+        endpoint, the registered model, the Prompt Registry prompt and the MLflow experiments, then drops the demo
+        schema with everything in it.
+      max_concurrent_runs: 1
+      tags:
+        ci_project: creative-intelligence-demo
+        ci_owner: ${workspace.current_user.userName}
+        ci_environment: demo
+        ci_layer: setup
+      parameters:
+        - name: experiment_prefix
+          default: ${var.experiment_prefix}
+        - name: catalog
+          default: ${var.catalog}
+        - name: schema
+          default: ${resources.schemas.creative_intel_schema.name}
+      tasks:
+        - task_key: drop_all
+          notebook_task:
+            notebook_path: ../src/notebooks/teardown_all.py
+            base_parameters:
+              audience_fit_endpoint: ${var.audience_fit_endpoint}
+              genie_title: ${var.genie_title}

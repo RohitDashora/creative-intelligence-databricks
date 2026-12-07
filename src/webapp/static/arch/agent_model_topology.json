@@ -1,0 +1,143 @@
+{
+ "cards": {
+  "app_user": {
+   "icon": "ic-36f1a3c305",
+   "id": "c-789851b3ad",
+   "title": "Databricks App"
+  },
+  "approver": {
+   "icon": "ic-97b0cdf80a",
+   "id": "c-5708260c3d",
+   "title": "A person approves"
+  },
+  "deploy_job": {
+   "icon": "ic-2d9fc07477",
+   "id": "c-f0518ce043",
+   "title": "Deployment job"
+  },
+  "fit_train": {
+   "icon": "ic-ebca1c9eee",
+   "id": "c-1392167d8f",
+   "title": "Audience-fit training"
+  },
+  "functions": {
+   "icon": "ic-ddb9a208bc",
+   "id": "c-dbb4f5bacd",
+   "title": "UC functions"
+  },
+  "genie": {
+   "icon": "ic-b8958aa793",
+   "id": "c-84cb657be6",
+   "title": "Genie space"
+  },
+  "llm": {
+   "icon": "ic-514487312b",
+   "id": "c-d125aedb12",
+   "title": "Unity AI Gateway"
+  },
+  "metric_views": {
+   "icon": "ic-ddb9a208bc",
+   "id": "c-597aba5c1e",
+   "title": "Metric views"
+  },
+  "model_reg": {
+   "icon": "ic-ddb9a208bc",
+   "id": "c-79d1b0889b",
+   "title": "Audience-fit model"
+  },
+  "prompt": {
+   "icon": "ic-ebca1c9eee",
+   "id": "c-3b50d2b52b",
+   "title": "Prompt Registry"
+  },
+  "prompt_job": {
+   "icon": "ic-2d9fc07477",
+   "id": "c-7676df9709",
+   "title": "Prompt iteration job"
+  },
+  "serving": {
+   "icon": "ic-e364ae91b9",
+   "id": "c-7d2ff43ae3",
+   "title": "Model Serving"
+  }
+ },
+ "diagram_id": "ci-agent-model-topology",
+ "height": 1080.0,
+ "question": "How do Genie, the prompt and the audience-fit model connect, and where does a person approve?",
+ "routes": [
+  {
+   "cls": "call",
+   "from": "app_user",
+   "id": "r-8466ada5f8",
+   "to": "genie"
+  },
+  {
+   "cls": "call",
+   "from": "genie",
+   "id": "r-cea621e9eb",
+   "to": "metric_views"
+  },
+  {
+   "cls": "call",
+   "from": "genie",
+   "id": "r-b76c266228",
+   "to": "functions"
+  },
+  {
+   "cls": "request",
+   "from": "prompt_job",
+   "id": "r-bb9ff045b1",
+   "to": "approver"
+  },
+  {
+   "cls": "logical",
+   "from": "approver",
+   "id": "r-6b9f485a35",
+   "to": "prompt"
+  },
+  {
+   "cls": "request",
+   "from": "prompt",
+   "id": "r-7812ec0961",
+   "to": "llm"
+  },
+  {
+   "cls": "call",
+   "from": "app_user",
+   "id": "r-323bd370e6",
+   "to": "llm"
+  },
+  {
+   "cls": "data",
+   "from": "fit_train",
+   "id": "r-665477ca3d",
+   "to": "model_reg"
+  },
+  {
+   "cls": "request",
+   "from": "model_reg",
+   "id": "r-ea94458bc5",
+   "to": "deploy_job"
+  },
+  {
+   "cls": "request",
+   "from": "deploy_job",
+   "id": "r-94e03b3512",
+   "to": "serving"
+  },
+  {
+   "cls": "logical",
+   "from": "deploy_job",
+   "id": "r-90acf34d84",
+   "to": "model_reg"
+  },
+  {
+   "cls": "call",
+   "from": "app_user",
+   "id": "r-9be20583b3",
+   "to": "serving"
+  }
+ ],
+ "title": "Agent and model topology",
+ "width": 1800.0
+}

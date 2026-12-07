@@ -1,0 +1,60 @@
+# Databricks App "Creative Intelligence". The app source root is src/ so that the pipeline package
+# creative_intel/ is importable next to webapp/ without copying code. Resource values come from the app
+# resources declared in resources/creative_intel.app.yml (valueFrom = resource name); nothing is hardcoded.
+command: ["uvicorn", "webapp.main:app", "--host", "0.0.0.0", "--port", "8000", "--workers", "1", "--timeout-keep-alive", "75"]
+
+env:
+  - name: USE_MOCK_BACKEND
+    value: "false"
+  - name: DATABRICKS_WAREHOUSE_ID
+    valueFrom: sql-warehouse
+  - name: CI_MODEL
+    valueFrom: model-service
+  # The audience-fit model on Model Serving (scale to zero), the Genie space and the dashboard are created by the
+  # setup job after the app is deployed: their ids come from the app_runtime_config table (read at app start).
+  # Uploads are scored live, with a statistics fallback while the endpoint wakes up (CI_AUDIENCE_FIT_TIMEOUT_S).
+  - name: CI_CREATIVES_VOLUME
+    valueFrom: creatives-volume
+  - name: CI_UPLOADS_VOLUME
+    valueFrom: uploads-volume
+  - name: CI_VIDEO_MODE
+    value: "native"
+  - name: CI_WHISPER_MODEL
+    value: "base"
+  - name: CI_MAX_CONCURRENT_RUNS
+    value: "2"
+  # Hugging Face cache for the faster-whisper model (downloaded once per app start) on local disk.
+  - name: HF_HOME
+    value: "/tmp/hf"
+  - name: HF_HUB_DISABLE_TELEMETRY
+    value: "1"
+  # 2 vCPUs: keep numpy / CTranslate2 thread pools from oversubscribing while a model call is in flight.
+  - name: OMP_NUM_THREADS
+    value: "2"
+  - name: NUMBA_CACHE_DIR
+    value: "/tmp/numba"
+  # Prompt version for live runs: the MLflow Prompt Registry alias of <catalog>.<schema>.fingerprint_prompt
+  # (creative_intel/prompt_registry.py). Promoting a version moves @production; the app picks it up within
+  # CI_PROMPT_CACHE_S seconds. Set CI_PROMPT_NAME only to read a prompt outside the demo schema.
+  - name: CI_PROMPT_ALIAS
+    value: "production"
+  - name: CI_PROMPT_CACHE_S
+    value: "300"
+  # MLflow: no "load this skill" hints in the app logs.
+  - name: MLFLOW_DISABLE_AGENT_HINT
+    value: "1"
+  # Library creatives whose stage visuals are computed at start, so the guided tour never waits (comma-separated).
+  # The defaults are two sample creatives; ids that are not in your library are skipped (set "" to turn it off).
+  - name: CI_PREWARM
+    value: "CR-0011,CR-0052"
+  # Set any of these only to override what the setup job recorded in app_runtime_config:
+  # - name: CI_GENIE_SPACE_ID
+  #   value: "<genie-space-id>"
+  # - name: CI_AUDIENCE_FIT_ENDPOINT
+  #   value: "creative-intel-audience-fit"
+  # The dashboard link is found at runtime by the bundle dashboard's display name (CAN_READ granted by
+  # scripts/grant_app_permissions.py); set CI_DASHBOARD_ID only to point at a different dashboard.
+  # - name: CI_DASHBOARD_ID
+  #   value: "<dashboard-id>"
+  # - name: CI_LABELING_URL          # full URL of the MLflow labeling session (Review App)
+  #   value: "<labeling-session-url>"

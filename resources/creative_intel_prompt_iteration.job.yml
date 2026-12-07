@@ -1,0 +1,109 @@
+resources:
+  jobs:
+    creative_intel_prompt_iteration:
+      name: Creative Intelligence - prompt iteration vs human labels
+      description: >
+        Labels -> a better prompt, with the shape of an MLflow 3 deployment job (those support Unity Catalog models
+        only, so this is a regular job). propose: drafts the next prompt version from @production's disagreements with
+        the human labels on the train share (held-out creatives are never shown to the proposer) and registers it in
+        the MLflow Prompt Registry. evaluation: mlflow.genai.evaluate of @production and the candidates on the
+        labelled creatives (one run per version in the human-loop experiment, every model call traced), the scores
+        in prompt_iteration_results, and the gate (net held-out labels fixed >= promote_margin, broken <=
+        max_new_regressions). The gate recommends; it never approves. approval_check: passes only when a person
+        tagged the version approval_check=Approved (scripts/sync_prompts.py --approve); until then the run waits as
+        failed and is repaired after the approval. promote: moves @production. refresh: re-runs the pipeline with
+        prompt_alias=production. No candidate past the gate: the run ends with "nothing to approve".
+        Started by hand or after the refresh-with-human-labels job.
+      max_concurrent_runs: 1
+      tags:                         # same keys as scripts/tag_and_certify.py (ci_ prefix: generic keys are governed)
+        ci_project: creative-intelligence-demo
+        ci_owner: ${workspace.current_user.userName}
+        ci_environment: demo
+        ci_layer: prompt_iteration
+      parameters:
+        - name: experiment_prefix
+          default: ${var.experiment_prefix}
+        - name: catalog
+          default: ${var.catalog}
+        - name: schema
+          default: ${resources.schemas.creative_intel_schema.name}
+        - name: model
+          default: ${var.model}
+        - name: variants              # versions to evaluate: code names, registry aliases or numbers
+          default: production
+        - name: propose               # draft the next version from @production's disagreements with the human labels
+          default: "true"
+        - name: holdout_share         # share of the human-labelled creatives never shown to the proposer
+          default: "0.4"
+        - name: promote_margin        # gate: net held-out human labels fixed (re-running one prompt moves 2-4 labels)
+          default: "3"
+        - name: max_new_regressions   # gate: held-out human labels a candidate may break
+          default: "2"
+        - name: refresh               # after a promotion, re-run the pipeline so the stored results use the new prompt
+          default: "true"
+      tasks:
+        - task_key: propose           # draft + register the next fp-vN (task value candidate_version)
+          notebook_task:
+            notebook_path: ../src/notebooks/08_prompt_iteration.py
+            base_parameters:
+              stage: propose
+
+        - task_key: evaluation        # mlflow.genai.evaluate per version + the gate (task values gate_passed, candidate_version)
+          depends_on:
+            - task_key: propose
+          notebook_task:
+            notebook_path: ../src/notebooks/08_prompt_iteration.py
+            base_parameters:
+              stage: evaluate
+              candidate: "{{tasks.propose.values.candidate_version}}"
+
+        - task_key: gate              # nothing past the gate: approval, promote and refresh are skipped, the run succeeds
+          depends_on:
+            - task_key: evaluation
+          condition_task:
+            op: EQUAL_TO
+            left: "{{tasks.evaluation.values.gate_passed}}"
+            right: "true"
+
+        - task_key: approval_check    # an approval task: waits (fails) until a person approves the version
+          depends_on:
+            - task_key: gate
+              outcome: "true"
+          max_retries: 0
+          disable_auto_optimization: true   # no automatic retries on serverless: it should wait for a person
+          notebook_task:
+            notebook_path: ../src/notebooks/16_prompt_approval_check.py
+            base_parameters:
+              candidate_version: "{{tasks.evaluation.values.candidate_version}}"
+
+        - task_key: promote           # @production -> the approved version
+          depends_on:
+            - task_key: approval_check
+          notebook_task:
+            notebook_path: ../src/notebooks/17_promote_prompt.py
+            base_parameters:
+              candidate_version: "{{tasks.evaluation.values.candidate_version}}"
+
+        - task_key: refresh_enabled   # reads the evaluation task's value: a repaired run keeps the run's own refresh choice
+          depends_on:
+            - task_key: promote
+          condition_task:
+            op: EQUAL_TO
+            left: "{{tasks.evaluation.values.refresh}}"
+            right: "true"
+
+        - task_key: refresh           # the stored library results, dashboard and Genie with the new @production
+          depends_on:
+            - task_key: refresh_enabled
+              outcome: "true"
+          run_job_task:
+            job_id: ${resources.jobs.creative_intel_pipeline.id}
+            job_parameters:
+              prompt_alias: production
+
+        - task_key: document_tables   # table and column comments from creative_intel/table_docs.py (overwrites drop them)
+          depends_on:
+            - task_key: evaluation
+          run_if: ALL_DONE
+          notebook_task:
+            notebook_path: ../src/notebooks/09_document_tables.py

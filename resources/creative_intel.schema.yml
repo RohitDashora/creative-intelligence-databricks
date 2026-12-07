@@ -1,0 +1,11 @@
+# The demo schema and the creatives volume, declared so they exist before anything that needs them: the uploads
+# volume, the app's volume resources and the setup job (notebook 00 writes the creatives into the volume; it keeps a
+# CREATE ... IF NOT EXISTS for runs outside the bundle). `bundle destroy` removes both; the teardown job empties them
+# first. An existing deployment that created them imperatively takes ownership once with
+# `databricks bundle deployment bind creative_intel_schema <catalog>.<schema>` (and the same for the volume).
+resources:
+  schemas:
+    creative_intel_schema:
+      catalog_name: ${var.catalog}
+      name: ${var.schema}
+      comment: "Creative Intelligence demo: creative fingerprint, evaluation, SIMULATED campaign data and insights."

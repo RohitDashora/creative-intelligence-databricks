@@ -1,0 +1,10 @@
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+.databricks/
+.DS_Store
+# creatives fetched by scripts/fetch_assets.py keep their own licences (some may not be redistributed): never commit
+assets/creatives/
+assets/captions/
+assets/contact_sheet.png

@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Creative Intelligence · Databricks</title>
+  <meta name="description" content="Upload an ad creative and watch it become a Creative Fingerprint, an evaluation and audience insights.">
+  <link rel="icon" href="static/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="static/app.css">
+  <link rel="stylesheet" href="static/css/shared.css">
+  <!-- page styles: css/page.css (creative chapters + tour), css/home.css, css/how.css, css/glossary.css -->
+  <link rel="stylesheet" href="static/css/page.css">
+  <link rel="stylesheet" href="static/css/home.css">
+  <link rel="stylesheet" href="static/css/how.css">
+  <link rel="stylesheet" href="static/css/glossary.css">
+  <!-- User persona pages (css/user.css) and the Architecture page (css/archmap.css) -->
+  <link rel="stylesheet" href="static/css/user.css">
+  <link rel="stylesheet" href="static/css/archmap.css">
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+  <header class="topbar">
+    <a class="brand" href="#/" aria-label="Creative Intelligence home (the landing page of the current view)">
+      <svg width="26" height="26" viewBox="0 0 32 32" aria-hidden="true">
+        <path d="M16 3 29 10.5v11L16 29 3 21.5v-11z" fill="none" stroke="#FF3621" stroke-width="2.4" stroke-linejoin="round"/>
+        <path d="M9 13.5 16 17.5l7-4M16 17.5V25" fill="none" stroke="#2BD4C5" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
+      </svg>
+      <span>Creative Intelligence</span><small>on Databricks</small>
+    </a>
+    <!-- filled per persona by app.js from js/persona.js (User: Overview · Analyze · Dashboard; Engineer: Home · Recent runs ·
+         How it's built; both: Architecture). The links below are the no-JS fallback. -->
+    <nav aria-label="Main" id="nav">
+      <a href="#/overview" data-nav="overview">Overview</a>
+      <a href="#/analyze" data-nav="analyze">Analyze a creative</a>
+      <a href="#/dashboard" data-nav="dashboard">Dashboard</a>
+    </nav>
+    <div class="who" id="who" aria-live="polite"></div>
+  </header>
+  <main id="main" tabindex="-1">
+    <div class="sk sk-line" style="width:40%"></div>
+    <div class="sk sk-line" style="width:70%"></div>
+  </main>
+  <footer class="prov" id="footer" aria-label="Identity and provenance"></footer>
+  <!-- order matters: registries and page modules first, app.js (router + creative page) last -->
+  <script src="static/js/engines.js" defer></script>
+  <script src="static/js/flowmap.js" defer></script>
+  <script src="static/js/glossary.js" defer></script>
+  <script src="static/js/home.js" defer></script>
+  <script src="static/js/how.js" defer></script>
+  <script src="static/js/persona.js" defer></script>
+  <script src="static/js/charts.js" defer></script>
+  <script src="static/js/user_overview.js" defer></script>
+  <script src="static/js/user_analyze.js" defer></script>
+  <script src="static/js/user_dashboard.js" defer></script>
+  <script src="static/js/archmap.js" defer></script>
+  <script src="static/js/architecture.js" defer></script>
+  <script src="static/app.js" defer></script>
+</body>
+</html>

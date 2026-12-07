@@ -1,0 +1,10 @@
+# The creatives volume: the sample library (creative_intel_sample_creatives job) and/or your own files. Declared so it exists before the
+# app's creatives-volume resource and the setup job need it.
+resources:
+  volumes:
+    creative_intel_creatives:
+      catalog_name: ${var.catalog}
+      schema_name: ${resources.schemas.creative_intel_schema.name}
+      name: creatives
+      volume_type: MANAGED
+      comment: Ad creatives (images and videos) the Creative Intelligence demo reads - the sample library and/or your own files (+ optional creatives.csv)

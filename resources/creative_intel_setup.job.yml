@@ -1,0 +1,152 @@
+# setup: the one job a new workspace runs after `databricks bundle deploy`, then `databricks bundle run creative_intel_app`.
+# It builds everything the bundle cannot declare, in dependency order, from the creatives in the creatives volume
+# (the sample library from the optional creative_intel_sample_creatives job, your own files, or both; it downloads
+# nothing and stops at once if the volume is empty). Idempotent: creatives already fingerprinted with the current
+# @production prompt are not sent to the model again, and the audience-fit model is trained here only while it has no
+# @champion. The first run is the full build (one model call per creative; allow about an hour for ~120).
+#
+# teardown: the inverse (the Genie space, the serving endpoint, the registered model, the prompt, the MLflow
+# experiments, the schema's contents), run before `databricks bundle destroy`.
+resources:
+  jobs:
+    creative_intel_setup:
+      name: Creative Intelligence - setup
+      description: >
+        First-time build and idempotent refresh: the creative library (whatever is in the creatives volume: the
+        sample creatives and/or your own files, optionally described by creatives.csv) -> measured reference labels + Creative Fingerprint (only creatives not yet read) -> evaluation ->
+        SIMULATED campaign data -> insights -> catalog -> audience-fit model (first version + its serving endpoint,
+        only when there is no @champion) -> scores -> metric views (parity-checked) -> UC functions + Genie space ->
+        grants for the app -> table and column comments.
+      max_concurrent_runs: 1
+      tags:
+        ci_project: creative-intelligence-demo
+        ci_owner: ${workspace.current_user.userName}
+        ci_environment: demo
+        ci_layer: setup
+      parameters:
+        - name: experiment_prefix
+          default: ${var.experiment_prefix}
+        - name: catalog
+          default: ${var.catalog}
+        - name: schema
+          default: ${resources.schemas.creative_intel_schema.name}
+        - name: model
+          default: ${var.model}
+        - name: reference_model
+          default: ${var.model}
+        - name: video_mode
+          default: ${var.video_mode}
+        - name: prompt_alias
+          default: production
+        - name: warehouse_id
+          default: ${var.warehouse_id}
+      tasks:
+        - task_key: creatives            # notebook 00: creative_manifest from the creatives volume (samples + your own)
+          notebook_task:
+            notebook_path: ../src/notebooks/00_setup.py
+        - task_key: measure_reference
+          depends_on:
+            - task_key: creatives
+          notebook_task:
+            notebook_path: ../src/notebooks/01_measure_reference.py
+        - task_key: extract_fingerprint
+          depends_on:
+            - task_key: creatives
+          notebook_task:
+            notebook_path: ../src/notebooks/02_extract_fingerprint.py
+            base_parameters:
+              only_missing: "true"
+        - task_key: evaluate
+          depends_on:
+            - task_key: measure_reference
+            - task_key: extract_fingerprint
+          notebook_task:
+            notebook_path: ../src/notebooks/03_evaluate.py
+        - task_key: campaign_data
+          depends_on:
+            - task_key: measure_reference
+            - task_key: extract_fingerprint
+          notebook_task:
+            notebook_path: ../src/notebooks/04_campaign_data.py
+        - task_key: insights
+          depends_on:
+            - task_key: campaign_data
+          notebook_task:
+            notebook_path: ../src/notebooks/05_insights.py
+        - task_key: creative_catalog
+          depends_on:
+            - task_key: evaluate
+            - task_key: insights
+          notebook_task:
+            notebook_path: ../src/notebooks/10_creative_catalog.py
+        - task_key: audience_fit_check
+          depends_on:
+            - task_key: insights
+          notebook_task:
+            notebook_path: ../src/notebooks/setup_audience_fit_check.py
+        - task_key: audience_fit_needed
+          depends_on:
+            - task_key: audience_fit_check
+          condition_task:
+            op: EQUAL_TO
+            left: "{{tasks.audience_fit_check.values.needed}}"
+            right: "true"
+        - task_key: train_audience_fit   # first version only: not linked to the deployment job yet (the next task runs it)
+          depends_on:
+            - task_key: audience_fit_needed
+              outcome: "true"
+          notebook_task:
+            notebook_path: ../src/notebooks/11_train_audience_fit.py
+        - task_key: deploy_audience_fit  # evaluation -> approval_check (auto: no champion yet) -> deploy -> score
+          depends_on:
+            - task_key: train_audience_fit
+          run_job_task:
+            job_id: ${resources.jobs.creative_intel_audience_fit_deployment.id}
+            job_parameters:
+              model_version: "{{tasks.train_audience_fit.values.model_version}}"
+        - task_key: score_audience_fit   # @champion -> audience_fit_scores (every setup: the features may change)
+          depends_on:
+            - task_key: deploy_audience_fit
+            - task_key: audience_fit_needed  # false: a @champion exists, score it; true: wait for deploy_audience_fit
+              outcome: "false"
+          run_if: NONE_FAILED
+          notebook_task:
+            notebook_path: ../src/notebooks/12_score_audience_fit.py
+        - task_key: link_deployment_job
+          depends_on:
+            - task_key: score_audience_fit
+          notebook_task:
+            notebook_path: ../src/notebooks/setup_link_deployment_job.py
+            base_parameters:
+              deployment_job_id: ${resources.jobs.creative_intel_audience_fit_deployment.id}
+        - task_key: metric_views
+          depends_on:
+            - task_key: creative_catalog
+            - task_key: score_audience_fit
+          notebook_task:
+            notebook_path: ../src/notebooks/setup_metric_views.py
+        - task_key: genie_space          # also the UC functions the space calls; records its id in app_runtime_config
+          depends_on:
+            - task_key: metric_views
+          notebook_task:
+            notebook_path: ../src/notebooks/setup_genie_space.py
+            base_parameters:
+              parent_path: ${workspace.root_path}
+              genie_title: ${var.genie_title}
+        - task_key: grants               # the app's service principal: schema SELECT, functions, Genie, endpoint, prompts
+          depends_on:
+            - task_key: genie_space
+            - task_key: link_deployment_job
+          notebook_task:
+            notebook_path: ../src/notebooks/setup_grants.py
+            base_parameters:
+              app_name: ${resources.apps.creative_intel_app.name}
+              audience_fit_endpoint: ${var.audience_fit_endpoint}
+              dashboard_id: ${resources.dashboards.creative_intel_dashboard.id}
+              job_ids: "${resources.jobs.creative_intel_pipeline.id},${resources.jobs.creative_intel_refresh_labels.id},${resources.jobs.creative_intel_prompt_iteration.id},${resources.jobs.creative_intel_audience_fit.id},${resources.jobs.creative_intel_audience_fit_deployment.id}"
+        - task_key: document_tables      # table and column comments (creative_intel/table_docs.py)
+          depends_on:
+            - task_key: grants
+          run_if: ALL_DONE
+          notebook_task:
+            notebook_path: ../src/notebooks/09_document_tables.py

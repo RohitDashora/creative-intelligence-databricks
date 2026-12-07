@@ -1,0 +1,71 @@
+resources:
+  jobs:
+    creative_intel_audience_fit_deployment:
+      name: Creative Intelligence - audience-fit deployment
+      description: >
+        MLflow 3 deployment job of <catalog>.<schema>.audience_fit_model (linked to the registered model by notebook 11;
+        Unity Catalog starts it for every new model version with the job parameters model_name and model_version).
+        evaluation: the version and @champion on the same held-out creatives (mlflow.models.evaluate, metrics on the
+        model version page) and the gate; approval_check: passes when the version is tagged approval_check=Approved (the
+        gate auto-approves when the version is better by promote_margin and auto_approve is true; otherwise a person
+        clicks Approve on the model version page); deploy: @champion -> the version and the serving endpoint
+        creative-intel-audience-fit; score: audience_fit_scores. SIMULATED training data. Runs as the deploying user in
+        this demo; production would run it as a service principal with minimal permissions.
+      max_concurrent_runs: 1
+      tags:                         # same keys as scripts/tag_and_certify.py (ci_ prefix: generic keys are governed)
+        ci_project: creative-intelligence-demo
+        ci_owner: ${workspace.current_user.userName}
+        ci_environment: demo
+        ci_layer: audience_fit
+      parameters:                   # job-level (not task-level): the deployment trigger sets model_name / model_version
+        - name: experiment_prefix
+          default: ${var.experiment_prefix}
+        - name: endpoint_name       # this deployment's serving endpoint (not a fixed name)
+          default: ${var.audience_fit_endpoint}
+        - name: model_name
+          default: ${var.catalog}.${resources.schemas.creative_intel_schema.name}.audience_fit_model
+        - name: model_version       # empty when started by hand: the tasks use @challenger
+          default: ""
+        - name: catalog
+          default: ${var.catalog}
+        - name: schema
+          default: ${resources.schemas.creative_intel_schema.name}
+        - name: kpis
+          default: ctr,cvr,vcr
+        - name: holdout_share
+          default: "0.25"
+        - name: promote_margin      # relative improvement in held-out weighted RMSE that auto-approves a version
+          default: "0.02"
+        - name: auto_approve        # false: every version waits for a person to click Approve
+          default: "true"
+      tasks:
+        - task_key: evaluation
+          notebook_task:
+            notebook_path: ../src/notebooks/13_evaluate_audience_fit.py
+
+        - task_key: approval_check  # an approval task (name starts with "approval"): checks the version tag approval_check
+          depends_on:
+            - task_key: evaluation
+          max_retries: 0
+          disable_auto_optimization: true   # no automatic retries on serverless: it should wait for a person
+          notebook_task:
+            notebook_path: ../src/notebooks/14_approval_check.py
+
+        - task_key: deploy          # @champion -> the version; creative-intel-audience-fit -> the version
+          depends_on:
+            - task_key: approval_check
+          notebook_task:
+            notebook_path: ../src/notebooks/15_deploy_audience_fit.py
+
+        - task_key: score           # @champion -> audience_fit_scores
+          depends_on:
+            - task_key: deploy
+          notebook_task:
+            notebook_path: ../src/notebooks/12_score_audience_fit.py
+
+        - task_key: document_tables # table and column comments from creative_intel/table_docs.py (overwrites drop them)
+          depends_on:
+            - task_key: score
+          run_if: ALL_DONE
+          notebook_task:
+            notebook_path: ../src/notebooks/09_document_tables.py
